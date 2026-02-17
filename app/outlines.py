@@ -6,11 +6,6 @@ from pydantic import BaseModel
 
 from app.pdf_text import extract_text_from_pdf
 from app.pdf_tables import extract_tables_from_pdf
-from app.table_normalizer import (
-    normalize_assessment_table,
-    normalize_midterm_activity_table,
-    normalize_grade_scale_table,
-)
 from app.outline_sections import build_outline_sections
 
 router = APIRouter(tags=["outlines"])
@@ -82,31 +77,14 @@ def get_outline_tables(course_id: str):
 @router.get("/{course_id}/outline/summary")
 def get_outline_summary(course_id: str):
     outline = _get_outline(course_id)
-    tables = extract_tables_from_pdf(outline["file_path"])
-
-    assessment = None
-    midterm_activity = None
-    grade_scale = None
-
-    for t in tables:
-        rows = t.get("rows") or []
-        if not rows:
-            continue
-
-        header = [str(x).strip() for x in rows[0]]
-
-        if header == ["Component", "Weight", "Due Date", "Modality", "Location"]:
-            assessment = normalize_assessment_table(rows)
-        elif header == ["Activity", "Weight", "Duration", "Scope", "Mode", "Location"]:
-            midterm_activity = normalize_midterm_activity_table(rows)
-        elif header == ["Letter Grade", "Percent"]:
-            grade_scale = normalize_grade_scale_table(rows)
+    structured = build_outline_sections(outline["file_path"])
 
     return {
         "course_id": course_id,
-        "assessment_table": assessment,
-        "midterm_activity_table": midterm_activity,
-        "grade_scale_table": grade_scale,
+        "assessment": structured.get("assessment", {}),
+        "important_dates": structured.get("important_dates", {}),
+        "grade_scale": structured.get("grade_scale", {}),
+        "pass_requirements": structured.get("pass_requirements", []),
     }
 
 
