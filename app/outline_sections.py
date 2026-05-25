@@ -2,6 +2,8 @@ import re
 from collections import Counter
 from typing import Any, Optional
 
+from pdfminer.pdfcolor import name
+
 from app.pdf_tables import extract_tables_from_pdf
 from app.pdf_text import extract_text_from_pdf
 from app.table_normalizer import (
@@ -14,6 +16,13 @@ from app.table_normalizer import (
 def _clean(s: str) -> str:
     return " ".join((s or "").strip().split())
 
+def _normalize_component(comp: str) -> str:
+    c = _clean(comp).lower()
+    # stop common “spillover” tails
+    c = re.sub(r"\s+in\s+order.*$", "", c)
+    c = re.sub(r"\s+to\s+pass.*$", "", c)
+    c = re.sub(r"\s+as\s+a\s+whole.*$", "", c)
+    return _clean(c)
 
 def _norm_cell(c: str) -> str:
     return re.sub(r"\s+", " ", (c or "").strip().lower())
@@ -204,92 +213,243 @@ def extract_minimum_requirements(text: str) -> list[dict[str, Any]]:
     t = " ".join(_clean(l) for l in (text or "").split("\n") if _clean(l))
     rules: list[dict[str, Any]] = []
 
+    # ---- percent thresholds on specific components ----
     for m in re.finditer(
-        r"\b(at\s+least|minimum|necessary)\s+to\s+earn\s+(\d{1,3})\s*%\s+on\s+the\s+(final|midterm)",
+        r"\b(?:at\s+least|minimum|necessary)\s+to\s+(?:earn|obtain|achieve|get|score)\s+(\d{1,3})\s*%\s+on\s+the\s+([a-z][a-z \-/]{2,60})\b",
         t,
         re.IGNORECASE,
     ):
         rules.append({
             "type": "min_component_percent",
-            "component": m.group(3).lower(),
-            "min_percent": int(m.group(2)),
-            "evidence": m.group(0),
-        })
-
-    for m in re.finditer(
-        r"\b(\d{1,3})\s*%\s+on\s+the\s+(final|midterm)\s+exam\s+to\s+pass\b",
-        t,
-        re.IGNORECASE,
-    ):
-        rules.append({
-            "type": "min_component_percent",
-            "component": m.group(2).lower(),
+            "component": _normalize_component(m.group(2)),
             "min_percent": int(m.group(1)),
             "evidence": m.group(0),
         })
 
     for m in re.finditer(
-        r"\bminimum\s+(?:of\s+)?(\d{1,3})\s*%\s+on\s+the\s+(final|midterm)(?:\s+exam)?\s+(?:is\s+)?required\s+to\s+pass\b",
+        r"\b(\d{1,3})\s*%\s+on\s+the\s+([a-z][a-z \-/]{2,60})\s+(?:exam\s+)?(?:in\s+order\s+to|to)\s+pass\b",
         t,
         re.IGNORECASE,
     ):
         rules.append({
             "type": "min_component_percent",
-            "component": m.group(2).lower(),
+            "component": _normalize_component(m.group(2)),
             "min_percent": int(m.group(1)),
             "evidence": m.group(0),
         })
 
     for m in re.finditer(
-        r"\bmust\s+(?:obtain|earn|achieve|get|score)\s+(?:at\s+least\s+)?(\d{1,3})\s*%\s+on\s+the\s+(final|midterm)(?:\s+exam)?\b",
+        r"\bminimum\s+(?:of\s+)?(\d{1,3})\s*%\s+(?:in|on)\s+the\s+([a-z][a-z \-/]{2,60})\s+(?:component\s+)?(?:is\s+)?required\s+(?:in\s+order\s+to|to)\s+pass\b",
         t,
         re.IGNORECASE,
     ):
         rules.append({
             "type": "min_component_percent",
-            "component": m.group(2).lower(),
+            "component": _normalize_component(m.group(2)),
             "min_percent": int(m.group(1)),
             "evidence": m.group(0),
         })
 
     for m in re.finditer(
-        r"\b(A\+|A-|A|B\+|B-|B|C\+|C-|C|D\+|D)\s+or\s+better\s+on\s+the\s+(final|midterm)\s+exam\s+is\s+required\s+to\s+pass\b",
+        r"\bmust\s+(?:obtain|earn|achieve|get|score)\s+(?:at\s+least\s+)?(\d{1,3})\s*%\s+(?:in|on)\s+the\s+([a-z][a-z \-/]{2,60})\b",
+        t,
+        re.IGNORECASE,
+    ):
+        rules.append({
+            "type": "min_component_percent",
+            "component": _normalize_component(m.group(2)),
+            "min_percent": int(m.group(1)),
+            "evidence": m.group(0),
+        })
+
+    # ---- letter thresholds on components ----
+    for m in re.finditer(
+        r"\b(A\+|A-|A|B\+|B-|B|C\+|C-|C|D\+|D)\s+or\s+better\s+(?:in|on)\s+the\s+([a-z][a-z \-/]{2,60})\s+(?:exam\s+)?is\s+required\s+(?:in\s+order\s+to|to)\s+pass\b",
         t,
         re.IGNORECASE,
     ):
         rules.append({
             "type": "min_component_letter",
-            "component": m.group(2).lower(),
+            "component": _normalize_component(m.group(2)),
             "min_letter": m.group(1).upper(),
             "evidence": m.group(0),
         })
 
+    # ---- must pass a component ----
     for m in re.finditer(
-        r"\bmust\s+pass\s+the\s+(final|midterm)(?:\s+exam)?\s+to\s+pass\b",
+        r"\bmust\s+pass\s+the\s+([a-z][a-z \-/]{2,60}?)\s+(?:in\s+order\s+to|to)\s+pass\b",
         t,
         re.IGNORECASE,
     ):
         rules.append({
             "type": "must_pass_component",
-            "component": m.group(1).lower(),
+            "component": _normalize_component(m.group(1)),
             "evidence": m.group(0),
         })
 
+    # ---- must attempt all components to pass ----
+    for m in re.finditer(
+        r"\bmust\s+attempt\s+all\s+([a-z][a-z \-/]{2,60})\s+(?:in\s+order\s+to|to)\s+pass\b",
+        t,
+        re.IGNORECASE,
+    ):
+        rules.append({
+            "type": "must_complete",
+            "component": f"all {_clean(m.group(1)).lower()}",
+            "evidence": m.group(0),
+        })
+
+    # ---- must complete/submit all X to pass ----
+    for m in re.finditer(
+        r"\ball\s+([a-z][a-z \-/]{2,60})\s+must\s+be\s+(submitted|completed|attempted)\s+(?:in\s+order\s+to|to)\s+pass\b",
+        t,
+        re.IGNORECASE,
+    ):
+        verb = (m.group(2) or "").lower()
+        rtype = "must_submit" if verb == "submitted" else "must_complete"
+        rules.append({
+            "type": rtype,
+            "component": f"all {_clean(m.group(1)).lower()}",
+            "evidence": m.group(0),
+        })
+
+    # ---- minimum weighted averages / overall thresholds ----
+    for m in re.finditer(
+        r"\bminimum\s+(?:overall\s+)?(?:weighted\s+)?average\s+of\s+(\d{1,3})\s*%\s+(?:is\s+)?required\s+(?:in\s+order\s+to|to)\s+pass\b",
+        t,
+        re.IGNORECASE,
+    ):
+        rules.append({
+            "type": "weighted_average_min",
+            "scope": "overall average",
+            "min_percent": int(m.group(1)),
+            "evidence": m.group(0),
+        })
+
+    for m in re.finditer(
+        r"\bminimum\s+(?:exam|examination)s?\s+(?:weighted\s+)?average\s+of\s+(\d{1,3})\s*%\s+(?:is\s+)?required\s+(?:in\s+order\s+to|to)\s+pass\b",
+        t,
+        re.IGNORECASE,
+    ):
+        rules.append({
+            "type": "weighted_average_min",
+            "scope": "exam average",
+            "min_percent": int(m.group(1)),
+            "evidence": m.group(0),
+        })
+
+    # ---- explicit fail conditions ----
+    for m in re.finditer(
+        r"\bfailure\s+to\s+(?:write|complete|submit|attend)\s+the\s+([a-z][a-z \-/]{2,60})\s+(?:will\s+)?(?:result\s+in|results\s+in)\s+(?:a\s+)?(?:fail|f\b)\b",
+        t,
+        re.IGNORECASE,
+    ):
+        rules.append({
+            "type": "fail_if_not_met",
+            "message": f"Failure to {_clean(m.group(1))} results in a fail",
+            "evidence": m.group(0),
+        })
+
+    # de-dupe (semantic key, not evidence string)
     deduped: list[dict[str, Any]] = []
-    seen = set()
+    seen: set[tuple] = set()
+
     for r in rules:
-        key = (r.get("evidence") or "").lower()
-        if key and key not in seen:
+        rtype = r.get("type")
+        if rtype == "min_component_percent":
+            key = (rtype, r.get("component"), r.get("min_percent"))
+        elif rtype == "min_component_letter":
+            key = (rtype, r.get("component"), r.get("min_letter"))
+        elif rtype == "weighted_average_min":
+            key = (rtype, r.get("scope"), r.get("min_percent"))
+        elif rtype == "fail_if_not_met":
+            key = (rtype, r.get("message"))
+        else:
+            key = (rtype, r.get("component"))
+
+        if key not in seen:
             seen.add(key)
             deduped.append(r)
+
     return deduped
 
 
+
 # ---------- text fallback: assessments ----------
-ASSESS_LINE_RE = re.compile(
-    r"(?P<name>[A-Za-z][A-Za-z0-9 /&\-\(\)]{2,}?)\s*(?:-|:)?\s*(?P<w>\d{1,3})\s*%\b",
+# Handles both:
+#   "Midterm Test 1 ... 15%"
+# and OCR/table-mash lines like:
+#   "all 50%Final Examination"
+ASSESS_BEFORE_RE = re.compile(
+    # allow things like "Midterm Test 2 1-5 15%" and "Lab Assignments all 20%"
+    r"(?P<name>[A-Za-z][A-Za-z0-9 /&\-\(\)]{2,}?(?:\s+\d+(?:-\d+)?)?(?:\s+all)?)\s*(?:-|:)?\s*(?P<w>\d{1,3})\s*%\b",
     re.IGNORECASE,
 )
+
+# allow NO SPACE after % (e.g. "50%Final Examination")
+ASSESS_AFTER_RE = re.compile(
+    r"\b(?P<w>\d{1,3})\s*%(?P<name>[A-Za-z][A-Za-z0-9 /&\-\(\)]{2,}?)\b",
+    re.IGNORECASE,
+)
+
+_JUNK_NAMES = {
+    "all",
+    "total",
+    "t",
+    "mark",
+    "total mark",
+    "total mark (t)",
+    "letter grade",
+    # common accidental captures
+    "on",
+    "in",
+    "of",
+    "the",
+}
+
+# words that strongly suggest it's a real assessment component label
+_COMPONENT_HINTS = (
+    "exam", "examination", "final", "midterm", "test", "quiz",
+    "assignment", "lab", "project", "participation", "tutorial", "homework"
+)
+
+# phrases that indicate this is a PASS REQUIREMENT sentence, not an assessment weight row
+_PASS_SENTENCE_HINTS = (
+    "in order to pass",
+    "to pass the course",
+    "necessary to earn",
+    "required to pass",
+)
+
+
+def _normalize_assessment_name(name: str) -> str:
+    n = _clean(name)
+
+    # drop trailing "all" in things like "Lab Assignments all"
+    n = re.sub(r"\s+\ball\b\s*$", "", n, flags=re.IGNORECASE)
+
+    # drop trailing range markers like "1-5" or "1-4"
+    n = re.sub(r"\s+\d+\s*-\s*\d+\s*$", "", n, flags=re.IGNORECASE)
+
+
+    # strip leading grade-scale/table noise if it gets glued on
+    n = re.sub(r"^(?:letter\s+grade\s+)?(?:total\s+mark\s*\(t\)\s*)?", "", n, flags=re.IGNORECASE)
+
+    return _clean(n)
+
+
+def _looks_like_real_component(name: str) -> bool:
+    n = _clean(name).strip()
+    if len(n) < 4:
+        return False
+    low = n.lower()
+    if low in _JUNK_NAMES:
+        return False
+    # reject single generic words that aren't components
+    if low in {"final", "midterm"}:
+        return False
+    # require at least one hint keyword
+    return any(h in low for h in _COMPONENT_HINTS)
 
 
 def extract_assessments_from_text(text: str) -> list[dict[str, Any]]:
@@ -298,26 +458,112 @@ def extract_assessments_from_text(text: str) -> list[dict[str, Any]]:
 
     for line in lines:
         low = line.lower()
-        if not any(k in low for k in ["%", "weight", "worth", "grading", "evaluation", "exam", "quiz", "assignment", "lab", "project"]):
+
+        # skip pass-requirement sentences that contain a percent
+        if any(p in low for p in _PASS_SENTENCE_HINTS):
             continue
-        for m in ASSESS_LINE_RE.finditer(line):
-            name = _clean(m.group("name"))
+
+        # only consider lines likely about assessment weights
+        if not any(k in low for k in ["%", "weight", "worth", "grading", "evaluation"]):
+            continue
+
+        # recovery for the ENCM369 mash: "all 50%Final Examination"
+        if "final examination" in low and "%" in low:
+            m = re.search(r"\b(\d{1,3})\s*%", low)
+            if m:
+                w = int(m.group(1))
+                if 0 < w <= 100:
+                    items.append({
+                        "component": "Final Examination",
+                        "weight_percent": w,
+                        "evidence": line,
+                        "source": "text_regex",
+                        "due_date_iso": None,
+                        "due_date_status": "unspecified",
+                    })
+                    continue
+
+        # 1) "Name ... 15%"
+        for m in ASSESS_BEFORE_RE.finditer(line):
+            name = _normalize_assessment_name(m.group("name"))
             w = int(m.group("w"))
-            if 0 < w <= 100 and 2 <= len(name) <= 80:
+
+            if not _looks_like_real_component(name):
+                continue
+
+            if 0 < w <= 100:
                 items.append({
                     "component": name,
                     "weight_percent": w,
                     "evidence": line,
                     "source": "text_regex",
+                    "due_date_iso": None,
+                    "due_date_status": "unspecified",
                 })
 
+        # 2) "50%Final Examination" (no space)
+        for m in ASSESS_AFTER_RE.finditer(line):
+            name = _normalize_assessment_name(m.group("name"))
+            w = int(m.group("w"))
+
+            if name.lower() == "final" and "final examination" in low:
+                name = "Final Examination"
+
+            if not _looks_like_real_component(name):
+                continue
+
+            if 0 < w <= 100:
+                items.append({
+                    "component": name,
+                    "weight_percent": w,
+                    "evidence": line,
+                    "source": "text_regex",
+                    "due_date_iso": None,
+                    "due_date_status": "unspecified",
+                })
+
+    # ---- table-walk fallback (handles split lines like: "Midterm Test 2" + "1-5" + "15%") ----
+    percent_only = re.compile(r"^\s*(\d{1,3})\s*%\s*$")
+    range_only = re.compile(r"^\s*\d+\s*-\s*\d+\s*$")
+
+    for i, line in enumerate(lines):
+        name = _normalize_assessment_name(line)
+        if not _looks_like_real_component(name):
+            continue
+
+        # look ahead a few rows for a standalone percent (skip "all" and ranges)
+        for j in range(i + 1, min(i + 6, len(lines))):
+            nxt = lines[j].strip()
+            if not nxt:
+                continue
+            if nxt.lower() == "all":
+                continue
+            if range_only.match(nxt):
+                continue
+
+            pm = percent_only.match(nxt)
+            if pm:
+                w = int(pm.group(1))
+                if 0 < w <= 100:
+                    items.append({
+                        "component": name,
+                        "weight_percent": w,
+                        "evidence": " | ".join(lines[i : j + 1]),
+                        "source": "text_table_walk",
+                        "due_date_iso": None,
+                        "due_date_status": "unspecified",
+                    })
+                break
+
+    # de-dupe
     out: list[dict[str, Any]] = []
-    seen = set()
+    seen: set[tuple[str, int]] = set()
     for it in items:
-        key = (it["component"].lower(), it["weight_percent"])
-        if key not in seen:
+        key = ((it.get("component") or "").strip().lower(), int(it.get("weight_percent") or 0))
+        if key[0] and key[1] and key not in seen:
             seen.add(key)
             out.append(it)
+
     return out
 
 
@@ -416,21 +662,9 @@ def classify_tables(tables: list[dict[str, Any]]) -> dict[str, Any]:
 
 # ---------- display: pass requirements bullets ----------
 def build_pass_requirements_display(sections: dict[str, Any]) -> dict[str, Any]:
-    grade_scale = sections.get("grade_scale") or {}
     extracted_rules = sections.get("pass_requirements") or []
 
     bullets: list[str] = []
-
-    cminus = None
-    for key in ["C-", "C−", "C -", "c-"]:
-        if key in grade_scale:
-            cminus = grade_scale[key]
-            break
-
-    if isinstance(cminus, (int, float)):
-        bullets.append(f"A final grade of C- ({int(cminus)}%)")
-    else:
-        bullets.append("A final grade of C- (percent not found in grade scale)")
 
     for r in extracted_rules:
         rtype = r.get("type")
@@ -452,19 +686,45 @@ def build_pass_requirements_display(sections: dict[str, Any]) -> dict[str, Any]:
             if comp:
                 bullets.append(f"Must pass the {comp}")
 
+        elif rtype == "must_complete":
+            comp = (r.get("component") or "").strip()
+            if comp:
+                bullets.append(f"Must complete {comp}")
+
+        elif rtype == "must_submit":
+            comp = (r.get("component") or "").strip()
+            if comp:
+                bullets.append(f"Must submit {comp}")
+
+        elif rtype == "weighted_average_min":
+            mp = r.get("min_percent")
+            scope = (r.get("scope") or "").strip()
+            if isinstance(mp, int) and scope:
+                bullets.append(f"At least {mp}% {scope}")
+
+        elif rtype == "fail_if_not_met":
+            msg = (r.get("message") or "").strip()
+            if msg:
+                bullets.append(msg)
+
+    # de-dupe while preserving order
     seen = set()
-    deduped = []
+    deduped: list[str] = []
     for b in bullets:
         k = b.lower()
         if k not in seen:
             seen.add(k)
             deduped.append(b)
 
+    if not deduped:
+        deduped.append("No explicit passing requirements were detected in the outline text.")
+
     return {
         "title": "Requirements for passing the course:",
         "bullets": deduped,
         "derived": True,
     }
+
 
 
 # ---------- orchestrator ----------

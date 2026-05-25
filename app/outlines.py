@@ -85,7 +85,9 @@ def get_outline_summary(course_id: str):
         "important_dates": structured.get("important_dates", {}),
         "grade_scale": structured.get("grade_scale", {}),
         "pass_requirements": structured.get("pass_requirements", []),
+        "pass_requirements_display": structured.get("pass_requirements_display", {}),
     }
+
 
 
 @router.get("/{course_id}/outline/structured")

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install *)",
+      "PowerShell(Set-Location \"c:\\\\projects\\\\UofC_semester_project\\\\courseiq\"; Start-Process -NoNewWindow -FilePath \"npm\" -ArgumentList \"run\", \"dev\" -RedirectStandardOutput \"$env:TEMP\\\\courseiq_stdout.txt\" -RedirectStandardError \"$env:TEMP\\\\courseiq_stderr.txt\"; Start-Sleep -Seconds 5; Get-Content \"$env:TEMP\\\\courseiq_stdout.txt\" -ErrorAction SilentlyContinue; Get-Content \"$env:TEMP\\\\courseiq_stderr.txt\" -ErrorAction SilentlyContinue)",
+      "Bash(npm run *)",
+      "Bash(curl -s http://localhost:5173)",
+      "Bash(node -e \"const {chromium} = require\\('playwright'\\); console.log\\('playwright ok'\\)\")",
+      "Bash(npx playwright *)",
+      "Bash(node -e ' *)",
+      "Bash(cd /tmp)",
+      "Bash(npm init *)"
+    ]
+  }
+}
