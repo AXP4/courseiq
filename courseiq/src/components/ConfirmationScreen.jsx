@@ -57,14 +57,29 @@ function CourseForm({ data, onChange }) {
         </div>
       </section>
 
-      {/* Instructor */}
+      {/* Instructor (edits sections[0].instructor) */}
       <section>
-        <h3 className="font-semibold text-gray-700 mb-3 text-sm">Instructor</h3>
+        <h3 className="font-semibold text-gray-700 mb-3 text-sm">
+          Instructor
+          {(data.sections?.length > 1) && (
+            <span className="ml-2 text-xs font-normal text-amber-600">
+              (editing primary section — {data.sections[0].section || 'ALL'})
+            </span>
+          )}
+        </h3>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Name" value={data.instructor?.name} onChange={v => update('instructor.name', v)} />
-          <Field label="Email" value={data.instructor?.email} onChange={v => update('instructor.email', v)} />
-          <Field label="Office" value={data.instructor?.office} onChange={v => update('instructor.office', v)} />
-          <Field label="Office Hours" value={data.instructor?.officeHours} onChange={v => update('instructor.officeHours', v)} />
+          <Field label="Name"
+            value={data.sections?.[0]?.instructor?.name ?? data.instructor?.name}
+            onChange={v => update('sections.0.instructor.name', v)} />
+          <Field label="Email"
+            value={data.sections?.[0]?.instructor?.email ?? data.instructor?.email}
+            onChange={v => update('sections.0.instructor.email', v)} />
+          <Field label="Office"
+            value={data.sections?.[0]?.instructor?.office ?? data.instructor?.office}
+            onChange={v => update('sections.0.instructor.office', v)} />
+          <Field label="Office Hours"
+            value={data.sections?.[0]?.instructor?.officeHours ?? data.instructor?.officeHours}
+            onChange={v => update('sections.0.instructor.officeHours', v)} />
         </div>
       </section>
 
@@ -157,44 +172,89 @@ function CourseForm({ data, onChange }) {
         </p>
       </section>
 
-      {/* Events */}
+      {/* Assessments */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-gray-700 text-sm">Events ({(data.events || []).length})</h3>
+          <h3 className="font-semibold text-gray-700 text-sm">
+            Assessments ({(data.assessments || []).length})
+          </h3>
           <button
-            onClick={() => addItem('events', { title: '', date: '', endDate: '', type: 'assignment', isOpenDate: false, isDueDate: false })}
+            onClick={() => addItem('assessments', {
+              name: '', weight: null, type: 'assignment',
+              open_date: null, open_time: null, close_date: '', close_time: null,
+            })}
             className="text-xs text-blue-600 hover:text-blue-800"
           >
             + Add
           </button>
         </div>
-        <div className="space-y-2 max-h-64 overflow-y-auto">
-          {(data.events || []).map((ev, i) => (
-            <div key={i} className="flex gap-2 items-center flex-wrap border border-gray-200 rounded-lg p-2 bg-gray-50">
-              <input
-                value={ev.title}
-                onChange={e => updateList('events', i, 'title', e.target.value)}
-                placeholder="Title"
-                className="flex-1 min-w-32 border border-gray-200 rounded px-2 py-1 text-xs"
-              />
-              <input
-                type="date"
-                value={ev.date}
-                onChange={e => updateList('events', i, 'date', e.target.value)}
-                className="border border-gray-200 rounded px-2 py-1 text-xs"
-              />
-              <select
-                value={ev.type}
-                onChange={e => updateList('events', i, 'type', e.target.value)}
-                className="border border-gray-200 rounded px-2 py-1 text-xs bg-white"
-              >
-                {['assignment','exam','quiz','lab','other'].map(t => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-              <button onClick={() => removeItem('events', i)} className="text-red-400 hover:text-red-600 text-sm flex-shrink-0">✕</button>
+        <div className="space-y-2 max-h-80 overflow-y-auto">
+          {(data.assessments || []).map((a, i) => (
+            <div key={i} className="border border-gray-200 rounded-lg p-3 bg-gray-50 space-y-2">
+              <div className="flex gap-2 flex-wrap items-center">
+                <input
+                  value={a.name}
+                  onChange={e => updateList('assessments', i, 'name', e.target.value)}
+                  placeholder="Name (e.g. Quiz 1)"
+                  className="flex-1 min-w-32 border border-gray-200 rounded px-2 py-1 text-xs"
+                />
+                <select
+                  value={a.type || 'assignment'}
+                  onChange={e => updateList('assessments', i, 'type', e.target.value)}
+                  className="border border-gray-200 rounded px-2 py-1 text-xs bg-white"
+                >
+                  {['assignment','exam','quiz','lab','other'].map(t => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => removeItem('assessments', i)}
+                  className="text-red-400 hover:text-red-600 text-sm flex-shrink-0"
+                >✕</button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-xs text-gray-400 mb-0.5">Open date</p>
+                  <input
+                    type="date"
+                    value={a.open_date || ''}
+                    onChange={e => updateList('assessments', i, 'open_date', e.target.value || null)}
+                    className="w-full border border-gray-200 rounded px-2 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 mb-0.5">Open time</p>
+                  <input
+                    type="time"
+                    value={a.open_time || ''}
+                    onChange={e => updateList('assessments', i, 'open_time', e.target.value || null)}
+                    className="w-full border border-gray-200 rounded px-2 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 mb-0.5">Close date *</p>
+                  <input
+                    type="date"
+                    value={a.close_date || ''}
+                    onChange={e => updateList('assessments', i, 'close_date', e.target.value)}
+                    className="w-full border border-gray-200 rounded px-2 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 mb-0.5">Close time</p>
+                  <input
+                    type="time"
+                    value={a.close_time || ''}
+                    onChange={e => updateList('assessments', i, 'close_time', e.target.value || null)}
+                    className="w-full border border-gray-200 rounded px-2 py-1 text-xs"
+                  />
+                </div>
+              </div>
             </div>
           ))}
+          {(data.assessments || []).length === 0 && (
+            <p className="text-xs text-gray-400">No assessments with dates were found in this outline.</p>
+          )}
         </div>
       </section>
 

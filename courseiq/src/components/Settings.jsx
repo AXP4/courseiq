@@ -1,10 +1,18 @@
 import { useState } from 'react'
+import { isDevMode, setDevMode } from '../utils/gemini'
 
 export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll, onBack }) {
   const [newKey, setNewKey] = useState('')
   const [showKeyInput, setShowKeyInput] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [devMode, setDevModeState] = useState(isDevMode)
+
+  const toggleDevMode = () => {
+    const next = !devMode
+    setDevMode(next)
+    setDevModeState(next)
+  }
 
   const handleSaveKey = () => {
     const trimmed = newKey.trim()
@@ -36,7 +44,7 @@ export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll,
       <main className="max-w-xl mx-auto px-6 py-8 space-y-6">
         {/* API Key section */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
-          <h2 className="font-semibold text-gray-900 mb-1">Groq API Key</h2>
+          <h2 className="font-semibold text-gray-900 mb-1">Gemini API Key</h2>
           <p className="text-sm text-gray-500 mb-4">
             Used to parse your course outline PDFs with AI.
           </p>
@@ -89,6 +97,35 @@ export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll,
                 Delete Key
               </button>
             </div>
+          )}
+        </div>
+
+        {/* Dev mode */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-gray-900">Developer Mode</h2>
+              <p className="text-sm text-gray-500 mt-0.5">
+                Skips the Gemini API and returns mock course data. Useful for testing the UI without burning API quota.
+              </p>
+            </div>
+            <button
+              onClick={toggleDevMode}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                devMode ? 'bg-orange-500' : 'bg-gray-200'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ${
+                  devMode ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+          {devMode && (
+            <p className="text-xs text-orange-600 mt-3 bg-orange-50 rounded-lg px-3 py-2">
+              Dev mode is ON — all parses return mock data. A DEV badge appears in the bottom-right corner.
+            </p>
           )}
         </div>
 

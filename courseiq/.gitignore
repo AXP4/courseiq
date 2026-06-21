@@ -9,6 +9,11 @@ dist-ssr/
 .env
 .env.local
 .env.*.local
+.env.test
+
+# Test cache and results
+test/outlines/.cache/
+test/.last-results.json
 
 # Vite cache
 .vite/

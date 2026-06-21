@@ -61,7 +61,10 @@ export default function CourseCard({ course, onClick, onDelete }) {
         </div>
 
         <p className="text-xs text-gray-500 mt-2">
-          {course.instructor?.name || 'Unknown instructor'}
+          {course.selectedSections?.Lecture?.instructor?.name
+            || course.sections?.[0]?.instructor?.name
+            || course.instructor?.name
+            || 'Unknown instructor'}
         </p>
         <p className="text-xs text-gray-400 mt-0.5">
           {course.semester} {course.year}

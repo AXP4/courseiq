@@ -7,6 +7,7 @@ import SemesterSelector from './SemesterSelector'
 export default function Dashboard({
   semester,
   setSemester,
+  semesterSchedules,
   courses,
   setCourses,
   apiKey,
@@ -72,7 +73,7 @@ export default function Dashboard({
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
         {!semester ? (
-          <SemesterSelector onSelect={setSemester} />
+          <SemesterSelector onSelect={setSemester} savedSchedules={semesterSchedules} />
         ) : (
           <>
             {/* Courses section */}
@@ -145,7 +146,7 @@ export default function Dashboard({
                   })}
                 </div>
 
-                <Calendar courses={visibleCourses} />
+                <Calendar courses={visibleCourses} semester={semester} />
               </>
             )}
           </>

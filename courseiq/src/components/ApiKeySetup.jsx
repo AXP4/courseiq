@@ -11,8 +11,8 @@ export default function ApiKeySetup({ onSave }) {
       setError('Please enter your API key.')
       return
     }
-    if (!trimmed.startsWith('gsk_')) {
-      setError('This does not look like a valid Groq API key (should start with "gsk_").')
+    if (!trimmed.startsWith('AIza')) {
+      setError('This does not look like a valid Gemini API key (should start with "AIza").')
       return
     }
     onSave(trimmed)
@@ -28,26 +28,26 @@ export default function ApiKeySetup({ onSave }) {
         </div>
 
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-5 mb-6">
-          <h2 className="font-semibold text-blue-900 mb-3">Get your free Groq API key</h2>
+          <h2 className="font-semibold text-blue-900 mb-3">Get your free Gemini API key</h2>
           <ol className="space-y-2 text-sm text-blue-800">
             <li className="flex gap-2">
               <span className="font-bold">1.</span>
               <span>
                 Go to{' '}
                 <a
-                  href="https://console.groq.com"
+                  href="https://aistudio.google.com/apikey"
                   target="_blank"
                   rel="noreferrer"
                   className="underline font-medium hover:text-blue-600"
                 >
-                  console.groq.com
+                  aistudio.google.com/apikey
                 </a>{' '}
-                and sign in
+                and sign in with your Google account
               </span>
             </li>
             <li className="flex gap-2">
               <span className="font-bold">2.</span>
-              <span>Click <strong>API Keys</strong> → <strong>Create API key</strong></span>
+              <span>Click <strong>Create API key</strong></span>
             </li>
             <li className="flex gap-2">
               <span className="font-bold">3.</span>
@@ -59,13 +59,13 @@ export default function ApiKeySetup({ onSave }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Groq API Key
+              Gemini API Key
             </label>
             <input
               type="password"
               value={key}
               onChange={e => { setKey(e.target.value); setError('') }}
-              placeholder="gsk_..."
+              placeholder="AIza..."
               className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
             {error && <p className="text-red-500 text-xs mt-1">{error}</p>}
@@ -80,7 +80,7 @@ export default function ApiKeySetup({ onSave }) {
         </form>
 
         <p className="text-xs text-gray-400 text-center mt-4">
-          Your key is stored only in your browser — never sent to any server.
+          Your key is stored only in your browser — never sent to any server other than Google.
         </p>
       </div>
     </div>
