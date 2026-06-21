@@ -11,6 +11,9 @@ dist-ssr/
 .env.*.local
 .env.test
 
+# PWA source icon (generated icons are committed; only the 1024px source is local)
+public/icon-1024.png
+
 # Test cache and results
 test/outlines/.cache/
 test/.last-results.json
