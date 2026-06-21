@@ -22,7 +22,7 @@ export default function ApiKeySetup({ onSave }) {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
         <div className="text-center mb-8">
-          <div className="text-5xl mb-3">🎓</div>
+          <img src="/icon-192.png" alt="CourseIQ" className="w-16 h-16 rounded-2xl mx-auto mb-3" />
           <h1 className="text-3xl font-bold text-gray-900">CourseIQ</h1>
           <p className="text-gray-500 mt-2">AI-powered course outline dashboard</p>
         </div>
