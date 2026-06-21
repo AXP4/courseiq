@@ -49,11 +49,3 @@ Open [localhost:5173](http://localhost:5173). You will be prompted for a Gemini 
 ## API Key
 
 CourseIQ requires a free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). The key is stored only in your browser's localStorage and is never sent to any server other than Google's.
-
----
-
-## Corrections from brief
-
-- The repo was originally named `ucalgary-academic-dashboard` and has since been renamed to `courseiq` on GitHub.
-- The live demo URL (`courseiq.netlify.app`) reflects the renamed Netlify project — verify this matches your current Netlify site URL before publishing.
-- Tailwind CSS is version 3 (not unversioned as implied).
