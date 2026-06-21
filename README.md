@@ -6,6 +6,8 @@ CourseIQ takes a course outline PDF, sends it to the Gemini 2.5 Flash API, and e
 
 **Live demo → [courseiq.netlify.app](https://courseiq.netlify.app)**
 
+![CourseIQ Dashboard](docs/screenshot.png)
+
 ---
 
 ## Features
