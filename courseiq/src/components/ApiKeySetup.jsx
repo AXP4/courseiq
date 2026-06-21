@@ -11,8 +11,8 @@ export default function ApiKeySetup({ onSave }) {
       setError('Please enter your API key.')
       return
     }
-    if (!trimmed.startsWith('AIza')) {
-      setError('This does not look like a valid Gemini API key (should start with "AIza").')
+    if (trimmed.length < 20) {
+      setError('This does not look like a valid Gemini API key — please check and try again.')
       return
     }
     onSave(trimmed)
@@ -65,7 +65,7 @@ export default function ApiKeySetup({ onSave }) {
               type="password"
               value={key}
               onChange={e => { setKey(e.target.value); setError('') }}
-              placeholder="AIza..."
+              placeholder="Paste your API key here"
               className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
             {error && <p className="text-red-500 text-xs mt-1">{error}</p>}
