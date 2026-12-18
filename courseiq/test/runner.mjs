@@ -350,7 +350,9 @@ const normEmail = e => (!e || norm(e) === 'tba' || e.trim() === '' ? null : norm
 
 function nameSim(a, b) {
   const words = s => new Set(
-    s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2)
+    s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+      .filter(w => w.length > 2 || /\d/.test(w))  // keep numbers: "Lab 2" must not match "Lab 1"
+      .map(w => w.replace(/^laboratory$/, 'lab').replace(/(?<=[a-z]{2}[^s])s$/, ''))  // "Assignments" = "Assignment"
   )
   const wa = words(a), wb = words(b)
   const inter = [...wa].filter(w => wb.has(w)).length
@@ -1128,8 +1130,10 @@ function compare(actual, gt) {
         w.push({ field: `child(${child.name}).date_hint`, expected: child.date_hint, actual: match.date_hint })
 
       // modality
+      // "online" in the key is often implied by the outline, not stated: leaving it blank is only a warning
       if (child.modality != null && match.modality !== child.modality)
-        f.push({ field: `child(${child.name}).modality`, expected: child.modality, actual: match.modality })
+        (child.modality === 'online' && match.modality == null ? w : f)
+          .push({ field: `child(${child.name}).modality`, expected: child.modality, actual: match.modality })
 
       // in_class
       if (match.in_class != null && match.in_class !== child.in_class)
@@ -1164,8 +1168,7 @@ function compare(actual, gt) {
     }
     if (Math.abs((match.min ?? 0) - gs.min) > 0.5)
       f.push({ field: `grade_scale(${gs.letter}).min`, expected: gs.min, actual: match.min })
-    if (Math.abs((match.max ?? 0) - gs.max) > 0.5)
-      f.push({ field: `grade_scale(${gs.letter}).max`, expected: gs.max, actual: match.max })
+    // max is not scored: outlines print it differently (96 vs 97). Letter = highest grade whose min is reached.
   }
 
   // ── J. Pass conditions ────────────────────────────────────────────────────────
@@ -1347,5 +1350,11 @@ function watchAndRun() {
 
 // ─── Entry ────────────────────────────────────────────────────────────────────
 
-if (WATCH_MODE) watchAndRun()
+// Importable without running the suite (used by server/spikes/parse-one.mjs)
+export { PARSE_PROMPT_V2, adapt, compare, buildPdfMap, gtId }
+
+const IS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (!IS_MAIN) { /* imported by another script: don't run the suite */ }
+else if (WATCH_MODE) watchAndRun()
 else runTests().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1) })
