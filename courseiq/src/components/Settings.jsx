@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { isDevMode, setDevMode } from '../utils/gemini'
 
-export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll, onBack }) {
+export default function Settings({ user, onLogout, apiKey, onUpdateKey, onDeleteKey, onClearAll, onBack }) {
   const [newKey, setNewKey] = useState('')
   const [showKeyInput, setShowKeyInput] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const [devMode, setDevModeState] = useState(isDevMode)
 
   const toggleDevMode = () => {
@@ -26,7 +27,9 @@ export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll,
 
   const maskedKey = apiKey
     ? apiKey.slice(0, 6) + '••••••••••••' + apiKey.slice(-4)
-    : ''
+    : 'Not set'
+
+  const logout = (everywhere) => onLogout(everywhere).catch(e => setLogoutError(e.message))
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -42,6 +45,27 @@ export default function Settings({ apiKey, onUpdateKey, onDeleteKey, onClearAll,
       </header>
 
       <main className="max-w-xl mx-auto px-6 py-8 space-y-6">
+        {/* Account */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <h2 className="font-semibold text-gray-900 mb-1">Account</h2>
+          <p className="text-sm text-gray-500 mb-4">Logged in as {user.email}</p>
+          <div className="flex gap-2 flex-wrap">
+            <button
+              onClick={() => logout(false)}
+              className="bg-gray-100 text-gray-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-200"
+            >
+              Log out
+            </button>
+            <button
+              onClick={() => logout(true)}
+              className="text-red-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-50"
+            >
+              Log out of all devices
+            </button>
+          </div>
+          {logoutError && <p role="alert" className="text-red-600 text-sm mt-3">{logoutError}</p>}
+        </div>
+
         {/* API Key section */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
           <h2 className="font-semibold text-gray-900 mb-1">Gemini API Key</h2>

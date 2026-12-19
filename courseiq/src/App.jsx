@@ -3,13 +3,12 @@ import useLocalStorage from './hooks/useLocalStorage'
 import { COURSE_COLORS } from './constants/colors'
 import { resolveAssessmentDates, validateExplicitDateDays, normalizeCourseSchedule } from './utils/calendarUtils'
 import { isDevMode } from './utils/gemini'
-import ApiKeySetup from './components/ApiKeySetup'
 import Dashboard from './components/Dashboard'
 import FocusedCourseView from './components/FocusedCourseView'
 import Settings from './components/Settings'
 import ConfirmationScreen from './components/ConfirmationScreen'
 
-export default function App() {
+export default function App({ user, onLogout }) {
   const [apiKey, setApiKey] = useLocalStorage('courseiq_api_key', '')
   const [semester, setSemester] = useLocalStorage('courseiq_semester', null)
   const [courses, setCourses] = useLocalStorage('courseiq_courses', [])
@@ -47,11 +46,6 @@ export default function App() {
       return validateExplicitDateDays(resolved, semester)
     }))
   }, [semester?.firstDayOfClasses, semester?.termBreakStart, semester?.termBreakEnd]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Gate: no API key
-  if (!apiKey) {
-    return <ApiKeySetup onSave={setApiKey} />
-  }
 
   // Confirmation screen after parsing
   if (view === 'confirm' && pendingCourses.length > 0) {
@@ -91,6 +85,8 @@ export default function App() {
   if (view === 'settings') {
     return (
       <Settings
+        user={user}
+        onLogout={onLogout}
         apiKey={apiKey}
         onUpdateKey={(k) => setApiKey(k)}
         onDeleteKey={() => {
