@@ -78,6 +78,9 @@ export const courseSchema = z.object({
 
 export type Course = z.infer<typeof courseSchema>
 export type Child = z.infer<typeof child>
+export type Component = z.infer<typeof component>
+export type Section = z.infer<typeof section>
+export type Person = z.infer<typeof person>
 
 /** Claude's raw text → checked course. Throws if it isn't JSON or has the wrong shape. */
 export const readCourse = (raw: string): Course =>

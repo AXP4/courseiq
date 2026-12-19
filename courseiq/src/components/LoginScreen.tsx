@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { api } from '../utils/api'
+import { useEffect, useState, type FormEvent } from 'react'
+import type { User } from '../types.ts'
+import { api, ApiError, messageOf } from '../utils/api.ts'
 
 const input = 'w-full border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 
-export default function LoginScreen({ onLogin }) {
-  const [step, setStep] = useState('email') // email | code
+export default function LoginScreen({ onLogin }: { onLogin: (login: { token: string; user: User }) => void }) {
+  const [step, setStep] = useState<'email' | 'code'>('email')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -17,13 +18,13 @@ export default function LoginScreen({ onLogin }) {
     return () => clearTimeout(timer)
   }, [wait])
 
-  const run = async (work) => {
+  const run = async (work: () => Promise<unknown>) => {
     setBusy(true)
     setError('')
     try {
       await work()
     } catch (e) {
-      setError(e.message)
+      setError(messageOf(e))
       return e
     } finally {
       setBusy(false)
@@ -32,18 +33,18 @@ export default function LoginScreen({ onLogin }) {
 
   const sendCode = async () => {
     const failed = await run(async () => {
-      await api('/auth/request-code', { method: 'POST', body: { email } })
+      await api.requestCode(email)
       setCode('')
       setStep('code')
       setWait(60)
     })
-    if (failed?.retryAfterSeconds) setWait(failed.retryAfterSeconds)
+    if (failed instanceof ApiError && failed.retryAfterSeconds) setWait(failed.retryAfterSeconds)
   }
 
-  const submit = (e) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
     if (step === 'email') return sendCode()
-    run(async () => onLogin(await api('/auth/verify-code', { method: 'POST', body: { email, code } })))
+    run(async () => onLogin(await api.verifyCode(email, code)))
   }
 
   const waitText = wait > 90 ? `${Math.ceil(wait / 60)} min` : `${wait}s`

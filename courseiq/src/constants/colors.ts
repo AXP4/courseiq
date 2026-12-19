@@ -1,4 +1,6 @@
-export const COURSE_COLORS = [
+import type { Color } from '../types.ts'
+
+export const COURSE_COLORS: Color[] = [
   { bg: '#3B82F6', light: '#EFF6FF', text: '#1E40AF', border: '#BFDBFE' }, // blue
   { bg: '#10B981', light: '#ECFDF5', text: '#065F46', border: '#A7F3D0' }, // emerald
   { bg: '#F59E0B', light: '#FFFBEB', text: '#92400E', border: '#FDE68A' }, // amber
@@ -10,3 +12,7 @@ export const COURSE_COLORS = [
   { bg: '#84CC16', light: '#F7FEE7', text: '#3F6212', border: '#D9F99D' }, // lime
   { bg: '#6366F1', light: '#EEF2FF', text: '#312E81', border: '#C7D2FE' }, // indigo
 ]
+
+/** The first color not used yet; after ten courses they repeat */
+export const nextColor = (used: Color[]) =>
+  COURSE_COLORS.find(c => !used.some(u => u.bg === c.bg)) ?? COURSE_COLORS[used.length % COURSE_COLORS.length]

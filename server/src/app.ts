@@ -1,11 +1,13 @@
 import express from 'express'
 import { authRoutes, requireUser } from './auth.ts'
+import { courseRoutes } from './courses.ts'
 import type { Pool } from './db.ts'
 import type { SendLoginCode } from './email.ts'
 import { ApiError, errorHandler } from './errors.ts'
 import type { ReadOutline } from './parse/claude.ts'
 import { parseRoutes } from './parse/routes.ts'
 import { usageOf } from './parse/usage.ts'
+import { semesterRoutes } from './semesters.ts'
 
 export type AppOptions = {
   pool: Pool
@@ -40,6 +42,7 @@ export function createApp(options: AppOptions) {
     next()
   })
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
+  app.use('/api/courses', courseRoutes(options.pool)) // before the small limit below: a course is bigger than 10 kB
   app.use(express.json({ limit: '10kb' }))
 
   app.get('/api/health', (_req, res) => { res.json({ ok: true }) })
@@ -49,6 +52,7 @@ export function createApp(options: AppOptions) {
     const { secondsToMidnight: _, ...usage } = await usageOf(options.pool, user.id)
     res.json({ user, usage })
   })
+  app.use('/api/semesters', semesterRoutes(options.pool))
   app.use('/api/parse', parseRoutes(options))
 
   app.use(() => { throw new ApiError(404, 'NOT_FOUND', 'Not found.') })

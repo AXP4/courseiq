@@ -10,10 +10,9 @@
  *     GROQ_API_KEY=gsk_...
  *
  * Usage:
- *   npm test                        — run all tests once
- *   npm test -- --no-cache          — bypass cache, force fresh API calls
- *   npm test -- --only-failing      — skip tests that passed on the last run
- *   npm run test:watch              — re-run on every save inside src/utils/
+ *   npm run test:outlines                        — run all tests once
+ *   npm run test:outlines -- --no-cache          — bypass cache, force fresh API calls
+ *   npm run test:outlines -- --only-failing      — skip tests that passed on the last run
  *
  * Cache: test/outlines/.cache/<ID>.json  (gitignored)
  * Results: test/.last-results.json       (gitignored)

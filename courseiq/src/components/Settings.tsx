@@ -1,9 +1,14 @@
 import { useState } from 'react'
-import { isDevMode, setDevMode } from '../utils/devMode'
+import { messageOf } from '../utils/api.ts'
+import { isDevMode, setDevMode } from '../utils/devMode.ts'
+import type { Auth } from './AuthGate.tsx'
 
-export default function Settings({ user, onLogout, onClearAll, onBack }) {
+type Props = Auth & { onDeleteAll: () => Promise<void>; onOpenSemesters: () => void; onBack: () => void }
+
+export default function Settings({ user, onLogout, onDeleteAll, onOpenSemesters, onBack }: Props) {
   const [confirmClear, setConfirmClear] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const [deleteMessage, setDeleteMessage] = useState('')
   const [devMode, setDevModeState] = useState(isDevMode)
 
   const toggleDevMode = () => {
@@ -12,7 +17,15 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
     setDevModeState(next)
   }
 
-  const logout = (everywhere) => onLogout(everywhere).catch(e => setLogoutError(e.message))
+  const logout = (everywhere: boolean) => onLogout(everywhere).catch(e => setLogoutError(messageOf(e)))
+
+  const deleteAll = async () => {
+    setConfirmClear(false)
+    try {
+      await onDeleteAll()
+      setDeleteMessage('All your courses are deleted.')
+    } catch (e) { setDeleteMessage(`Nothing was deleted. ${messageOf(e)}`) }
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -49,6 +62,16 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
           {logoutError && <p role="alert" className="text-red-600 text-sm mt-3">{logoutError}</p>}
         </div>
 
+        {user.role === 'admin' && (
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-semibold text-gray-900">Semester dates</h2>
+              <p className="text-sm text-gray-500 mt-0.5">Set once by you, used in every student's calendar.</p>
+            </div>
+            <button onClick={onOpenSemesters} className="bg-gray-100 text-gray-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-200">Edit</button>
+          </div>
+        )}
+
         {/* Dev mode */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
           <div className="flex items-center justify-between">
@@ -60,6 +83,9 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
             </div>
             <button
               onClick={toggleDevMode}
+              role="switch"
+              aria-checked={devMode}
+              aria-label="Developer Mode"
               className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
                 devMode ? 'bg-orange-500' : 'bg-gray-200'
               }`}
@@ -73,7 +99,7 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
           </div>
           {devMode && (
             <p className="text-xs text-orange-600 mt-3 bg-orange-50 rounded-lg px-3 py-2">
-              Dev mode is ON — all parses return mock data. A DEV badge appears in the bottom-right corner.
+              Dev mode is ON — every upload returns the sample course.
             </p>
           )}
         </div>
@@ -82,7 +108,7 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
         <div className="bg-white rounded-2xl border border-red-200 p-6 shadow-sm">
           <h2 className="font-semibold text-red-700 mb-1">Danger Zone</h2>
           <p className="text-sm text-gray-500 mb-4">
-            This will delete all courses, your selected semester, and reset the app.
+            This deletes your courses and grades in every semester, on every device.
           </p>
 
           {confirmClear ? (
@@ -92,10 +118,10 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
               </p>
               <div className="flex gap-2">
                 <button
-                  onClick={onClearAll}
+                  onClick={deleteAll}
                   className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-700"
                 >
-                  Yes, clear everything
+                  Yes, delete everything
                 </button>
                 <button
                   onClick={() => setConfirmClear(false)}
@@ -110,13 +136,14 @@ export default function Settings({ user, onLogout, onClearAll, onBack }) {
               onClick={() => setConfirmClear(true)}
               className="text-red-600 border border-red-300 px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-50"
             >
-              Clear All Data
+              Delete all my courses
             </button>
           )}
+          {deleteMessage && <p role="status" className="text-sm text-gray-600 mt-3">{deleteMessage}</p>}
         </div>
 
         <p className="text-xs text-gray-400 text-center">
-          CourseIQ stores all data locally in your browser only.
+          Your courses and grades are saved to your account. Uploaded PDFs are read once and not kept.
         </p>
       </main>
     </div>

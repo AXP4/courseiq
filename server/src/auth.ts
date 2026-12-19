@@ -131,6 +131,12 @@ export function authRoutes({ pool, sendLoginCode, codePepper, adminEmails }: Opt
   return router
 }
 
+/** Use after requireUser. */
+export const requireAdmin: RequestHandler = (_req, res, next) => {
+  if ((res.locals.session as Session).user.role !== 'admin') throw new ApiError(403, 'ADMIN_ONLY', 'Only the admin can do that.')
+  next()
+}
+
 /** Looks the token up in the database on every request, so logging out or disabling an account works instantly. */
 export function requireUser(pool: Pool): RequestHandler {
   return async (req, res, next) => {
