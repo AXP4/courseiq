@@ -10,7 +10,6 @@ export default function Dashboard({
   semesterSchedules,
   courses,
   setCourses,
-  apiKey,
   onOpenSettings,
   onOpenCourse,
   onParsedCourses,
@@ -155,7 +154,6 @@ export default function Dashboard({
 
       {showUpload && (
         <CourseUpload
-          apiKey={apiKey}
           semester={semester}
           onParsed={(parsed) => {
             setShowUpload(false)

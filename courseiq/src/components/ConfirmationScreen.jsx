@@ -116,6 +116,15 @@ function CourseForm({ data, onChange }) {
         ))}
       </section>
 
+      {data.parseWarnings?.length > 0 && (
+        <section className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+          <h3 className="font-semibold text-amber-900 text-sm mb-1">Please double-check</h3>
+          <ul className="list-disc pl-5 space-y-1 text-xs text-amber-900">
+            {data.parseWarnings.map((w, i) => <li key={i}>{w}</li>)}
+          </ul>
+        </section>
+      )}
+
       {/* Grading Components */}
       <section>
         <div className="flex items-center justify-between mb-3">

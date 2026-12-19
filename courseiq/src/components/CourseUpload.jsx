@@ -1,27 +1,15 @@
 import { useState, useRef, useEffect } from 'react'
-import { parseCourseOutline, semesterMatches, validateSemesterLabel, isDevMode, fileToBase64 } from '../utils/gemini'
+import { isDevMode } from '../utils/devMode'
+import { parseOutline } from '../utils/parseOutline'
 import { MOCK_COURSE } from '../utils/mockData'
-// preExtract.js, conflictResolution.js, pdfExtract.js — retired; Gemini handles extraction directly
 
+const PARALLEL = 3 // files sent to the server at the same time
+const MAX_BYTES = 5 * 1024 * 1024
 
-const CACHE_NS = 'courseiq_parse_cache__'
-const setCache  = (name, course) => { try { sessionStorage.setItem(CACHE_NS + name, JSON.stringify({ course })) } catch {} }
-const readCache = name => {
-  try {
-    const raw = JSON.parse(sessionStorage.getItem(CACHE_NS + name))
-    if (!raw) return null
-    // Handles new format { course } and legacy formats { _crossChecked, course } or bare course
-    return { course: raw.course ?? raw }
-  } catch { return null }
-}
+const isForSemester = (course, semester) =>
+  !semester || (course.semester === semester.season && Number(course.year) === Number(semester.year))
 
-function parseRetryAfter(err) {
-  // Gemini attaches retryAfter (seconds) directly on the error object
-  if (err?.retryAfter) return err.retryAfter
-  // Fallback: parse "retry in Xs" from the message string (legacy / other providers)
-  const m = err?.message?.match(/(?:retry|try again) in (\d+(?:\.\d+)?)s/i)
-  return m ? Math.ceil(parseFloat(m[1])) : null
-}
+const formatWait = s => s > 5400 ? `${Math.ceil(s / 3600)} h` : s > 90 ? `${Math.ceil(s / 60)} min` : `${s}s`
 
 function needsSectionPick(course) {
   return Array.isArray(course.sections) && course.sections.length > 1
@@ -195,7 +183,7 @@ export function SectionPicker({ courses, onConfirm, onBack }) {
   )
 }
 
-export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
+export default function CourseUpload({ semester, onParsed, onClose }) {
   const [files, setFiles] = useState([])
   const [statuses, setStatuses] = useState({})
   const [isParsing, setIsParsing] = useState(false)
@@ -219,18 +207,10 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
   const handleFiles = (incoming) => {
     const pdfs = Array.from(incoming).filter(f => f.type === 'application/pdf' || f.name.endsWith('.pdf'))
     if (pdfs.length === 0) return
-    const newStatuses = {}
     setFiles(prev => {
       const names = new Set(prev.map(f => f.name))
-      const fresh = pdfs.filter(f => !names.has(f.name))
-      fresh.forEach(f => {
-        const cached = readCache(f.name)
-        if (cached) newStatuses[f.name] = { state: 'cached', result: cached.course }
-      })
-      return [...prev, ...fresh]
+      return [...prev, ...pdfs.filter(f => !names.has(f.name))]
     })
-    if (Object.keys(newStatuses).length > 0)
-      setStatuses(prev => ({ ...prev, ...newStatuses }))
   }
 
   const handleDrop = (e) => {
@@ -244,11 +224,7 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
     setCountdowns(prev => { const next = { ...prev }; delete next[name]; return next })
   }
 
-  const finalizeEntries = (entries) => {
-    entries.forEach(({ course, fileName, fromCache }) => {
-      if (!fromCache) setCache(fileName, course)
-    })
-    const courses = entries.map(e => e.course)
+  const finish = (courses) => {
     if (courses.some(needsSectionPick)) {
       setPendingResults(courses)
       setSectionPickStep(true)
@@ -257,76 +233,50 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
     }
   }
 
+  const parseFile = async (file) => {
+    const setStatus = (status) => setStatuses(prev => ({ ...prev, [file.name]: status }))
+    setStatus({ state: 'parsing' })
+    setCountdowns(prev => { const next = { ...prev }; delete next[file.name]; return next })
+    try {
+      if (file.size > MAX_BYTES) throw new Error('That file is over 5 MB.')
+      const course = await parseOutline(file)
+      if (!isForSemester(course, semester))
+        throw new Error(`Outline is for ${course.semester} ${course.year}, but your selected semester is ${semester.season} ${semester.year}.`)
+      setStatus({ state: 'done', course })
+      return course
+    } catch (err) {
+      setStatus({ state: 'error', message: err.message })
+      if (err.retryAfterSeconds) setCountdowns(prev => ({ ...prev, [file.name]: err.retryAfterSeconds }))
+      return null
+    }
+  }
+
   const runParsing = async (toProcess) => {
     if (toProcess.length === 0 || isParsing) return
     setIsParsing(true)
-    const entries = []
-
-    for (const file of toProcess) {
-      const existingStatus = statuses[file.name]
-      if (existingStatus?.state === 'cached') {
-        entries.push({ course: existingStatus.result, fileName: file.name, fromCache: true })
-        setStatuses(prev => ({ ...prev, [file.name]: { state: 'done', fromCache: true } }))
-        continue
+    // Files that were already read (before a retry) are kept
+    const results = new Map(files.map(f => [f.name, statuses[f.name]?.course]))
+    const queue = [...toProcess]
+    await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      while (queue.length) {
+        const file = queue.shift()
+        results.set(file.name, await parseFile(file))
       }
-
-      setStatuses(prev => ({ ...prev, [file.name]: { state: 'parsing' } }))
-      setCountdowns(prev => { const next = { ...prev }; delete next[file.name]; return next })
-      try {
-        const pdfBase64 = await fileToBase64(file)
-        const rawParsed = await parseCourseOutline(pdfBase64, apiKey)
-        const parsed = validateSemesterLabel(rawParsed)
-        console.log('[CourseIQ] Parsed:', parsed.courseCode, '| sections:', parsed.sections, '| needsPick:', needsSectionPick(parsed))
-
-        if (parsed._mislabeled) {
-          console.warn(
-            `[CourseIQ] Mislabeled outline detected in "${file.name}": ` +
-            `label said "${parsed._originalSemesterLabel}" but dates point to "${parsed.semester}". Using date-derived semester.`
-          )
-        }
-
-        if (!semesterMatches(parsed, semester)) {
-          const msg = `Outline is for ${parsed.semester} ${parsed.year}, but your selected semester is ${semester.season} ${semester.year}.`
-          setStatuses(prev => ({ ...prev, [file.name]: { state: 'error', message: msg } }))
-          continue
-        }
-
-        const warning = parsed._mislabeled
-          ? `Note: outline was labeled "${parsed._originalSemesterLabel}" but dates indicate ${parsed.semester} — label corrected.`
-          : null
-
-        setStatuses(prev => ({ ...prev, [file.name]: { state: 'done', warning } }))
-        entries.push({ course: parsed, fileName: file.name, fromCache: false })
-      } catch (err) {
-        const retryAfter = parseRetryAfter(err)
-        setStatuses(prev => ({ ...prev, [file.name]: { state: 'error', message: err.message } }))
-        if (retryAfter) setCountdowns(prev => ({ ...prev, [file.name]: retryAfter }))
-      }
-    }
-
+    }))
     setIsParsing(false)
-    if (entries.length === 0) return
-    finalizeEntries(entries)
+    const courses = [...results.values()].filter(Boolean)
+    if (courses.length) finish(courses)
   }
 
   const startParsing = () => runParsing(files.filter(f => statuses[f.name]?.state !== 'done'))
   const retryFailed = () => runParsing(files.filter(f => statuses[f.name]?.state === 'error'))
 
-  // cached files count as "ready" — they'll be consumed without an API call
-  const pendingCount = files.filter(f => {
-    const s = statuses[f.name]?.state
-    return s !== 'done' && s !== 'cached'
-  }).length
-  const readyCount = files.filter(f => {
-    const s = statuses[f.name]?.state
-    return s === 'cached' || s === 'done'
-  }).length
+  const pendingCount = files.filter(f => statuses[f.name]?.state !== 'done').length
   const allDone = files.length > 0 && files.every(f => statuses[f.name]?.state === 'done')
-  const hasCached = files.some(f => statuses[f.name]?.state === 'cached')
   const errorFiles = files.filter(f => statuses[f.name]?.state === 'error')
   const hasErrors = errorFiles.length > 0
   const maxCountdown = Math.max(0, ...errorFiles.map(f => countdowns[f.name] ?? 0))
-  const canParse = (pendingCount > 0 || hasCached) && !isParsing && !allDone
+  const canParse = pendingCount > 0 && !isParsing
   const canRetry = hasErrors && !isParsing && maxCountdown === 0
 
   if (sectionPickStep) {
@@ -396,36 +346,21 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
                   >
                     <span className="mt-0.5 flex-shrink-0">
                       {!status && '📄'}
-                      {status?.state === 'cached'  && '💾'}
                       {status?.state === 'parsing' && <span className="inline-block animate-spin">⏳</span>}
                       {status?.state === 'done'    && '✅'}
                       {status?.state === 'error'   && '❌'}
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-800 truncate">{file.name}</p>
-                      {status?.state === 'cached' && (
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs text-blue-600">Cached result available</p>
-                          <button
-                            onClick={() => setStatuses(prev => { const n = { ...prev }; delete n[file.name]; return n })}
-                            className="text-xs text-gray-400 hover:text-gray-600 underline"
-                          >
-                            Re-parse
-                          </button>
-                        </div>
-                      )}
                       {status?.state === 'parsing' && (
-                        <p className="text-xs text-gray-500">{isDevMode() ? 'Loading mock data…' : 'Parsing with Gemini…'}</p>
+                        <p className="text-xs text-gray-500">{isDevMode() ? 'Loading mock data…' : 'Reading your outline… this can take a minute'}</p>
                       )}
-                      {status?.state === 'done' && !status.warning && (
-                        <p className="text-xs text-green-600">{status.fromCache ? 'Loaded from cache' : 'Parsed successfully'}</p>
-                      )}
-                      {status?.state === 'done' && status.warning && (
-                        <p className="text-xs text-amber-600">{status.warning}</p>
+                      {status?.state === 'done' && (
+                        <p className="text-xs text-green-600">Parsed successfully</p>
                       )}
                       {status?.state === 'error' && countdown > 0 && (
                         <p className="text-xs text-amber-600 font-medium">
-                          Quota limit — retry in {countdown}s
+                          {status.message} Retry in {formatWait(countdown)}.
                         </p>
                       )}
                       {status?.state === 'error' && countdown === 0 && (
@@ -448,7 +383,7 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
 
           {hasErrors && maxCountdown > 0 && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              Gemini rate limit hit. Retry button unlocks in {maxCountdown}s.
+              The retry button unlocks in {formatWait(maxCountdown)}.
             </p>
           )}
           {hasErrors && maxCountdown === 0 && (
@@ -485,7 +420,7 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
                   : 'bg-gray-300 cursor-not-allowed'
               }`}
             >
-              {maxCountdown > 0 ? `Retry in ${maxCountdown}s` : `Retry ${errorFiles.length} failed upload${errorFiles.length !== 1 ? 's' : ''}`}
+              {maxCountdown > 0 ? `Retry in ${formatWait(maxCountdown)}` : `Retry ${errorFiles.length} failed upload${errorFiles.length !== 1 ? 's' : ''}`}
             </button>
           ) : (
             <button
@@ -499,9 +434,7 @@ export default function CourseUpload({ apiKey, semester, onParsed, onClose }) {
             >
               {isParsing
                 ? 'Parsing…'
-                : hasCached && pendingCount === 0
-                  ? `Use ${readyCount} cached result${readyCount !== 1 ? 's' : ''}`
-                  : `Parse ${pendingCount} PDF${pendingCount !== 1 ? 's' : ''}`}
+                : `Parse ${pendingCount} PDF${pendingCount !== 1 ? 's' : ''}`}
             </button>
           )}
         </div>

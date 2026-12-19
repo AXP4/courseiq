@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, getToken, setToken } from '../utils/api'
+import { api, getToken, LOGGED_OUT, setToken } from '../utils/api'
 import LoginScreen from './LoginScreen'
 
 // Shows the app only to logged-in users.
@@ -22,6 +22,12 @@ export default function AuthGate({ children }) {
   }, [])
 
   useEffect(() => { check() }, [check])
+
+  useEffect(() => {
+    const onLoggedOut = () => { setToken(null); setUser(null); setStatus('login') }
+    window.addEventListener(LOGGED_OUT, onLoggedOut)
+    return () => window.removeEventListener(LOGGED_OUT, onLoggedOut)
+  }, [])
 
   const logout = async (everywhere) => {
     try {

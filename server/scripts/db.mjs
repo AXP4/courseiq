@@ -35,7 +35,7 @@ if (process.argv[2] === 'stop') {
   if (!running()) run('pg_ctl', ['start', '-D', DATA, '-w', '-l', path.join(DATA, 'server.log'), '-o', `-p ${PORT} -c listen_addresses=127.0.0.1`])
   const db = new pg.Client(`postgres://courseiq@127.0.0.1:${PORT}/postgres`)
   await db.connect()
-  for (const name of ['courseiq', 'courseiq_test']) {
+  for (const name of ['courseiq', 'courseiq_test', 'courseiq_test_parse']) {
     const { rowCount } = await db.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
     if (!rowCount) await db.query(`CREATE DATABASE ${name}`)
   }

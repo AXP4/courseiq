@@ -378,6 +378,7 @@ function _generateInstances(a, firstDayOfClassesStr, semCtx) {
     const weekMonday = new Date(semMonday)
     weekMonday.setDate(semMonday.getDate() + weekOffset * 7)
     weekOffset += weekIncrement
+    if (a.skip_weeks?.includes(toDateKey(weekMonday))) continue // the outline says: not this week
 
     let openDate  = null
     let closeDate = null

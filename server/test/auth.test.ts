@@ -19,6 +19,7 @@ beforeEach(async () => {
   emailWorks = true
   const app = createApp({
     pool, codePepper: 'test-pepper', adminEmails: ['boss@ucalgary.ca'], allowedOrigins: ['https://courseiq.ca'], trustProxy: false,
+    monthlyCapUsd: 0, readOutline: async () => { throw new Error('not used here') },
     sendLoginCode: async (email, code) => { if (!emailWorks) throw new Error('email down (expected in this test)'); sent.push({ email, code }) },
   })
   const server = app.listen(0, '127.0.0.1')

@@ -13,22 +13,28 @@ export class ApiError extends Error {
   }
 }
 
+// Sent when the server no longer accepts our session; AuthGate listens for it
+export const LOGGED_OUT = 'courseiq-logged-out'
+
+/** body: an object is sent as JSON, a File as a PDF */
 export async function api(path, { method = 'GET', body } = {}) {
   const token = getToken()
+  const isFile = body instanceof Blob
   let res, data
   try {
     res = await fetch(`${BASE}/api${path}`, {
       method,
       headers: {
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(body !== undefined && { 'Content-Type': isFile ? 'application/pdf' : 'application/json' }),
         ...(token && { Authorization: `Bearer ${token}` }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isFile ? body : JSON.stringify(body),
     })
     data = await res.json()
   } catch {
     throw new ApiError('OFFLINE', "Can't reach the CourseIQ server.")
   }
+  if (res.status === 401 && token) window.dispatchEvent(new Event(LOGGED_OUT))
   if (!res.ok) throw new ApiError(data.error?.code, data.error?.message ?? 'Something went wrong.', data.error?.retryAfterSeconds)
   return data
 }

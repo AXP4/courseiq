@@ -3,6 +3,9 @@ import { authRoutes, requireUser } from './auth.ts'
 import type { Pool } from './db.ts'
 import type { SendLoginCode } from './email.ts'
 import { ApiError, errorHandler } from './errors.ts'
+import type { ReadOutline } from './parse/claude.ts'
+import { parseRoutes } from './parse/routes.ts'
+import { usageOf } from './parse/usage.ts'
 
 export type AppOptions = {
   pool: Pool
@@ -11,6 +14,8 @@ export type AppOptions = {
   adminEmails: string[]
   allowedOrigins: string[]
   trustProxy: boolean
+  readOutline: ReadOutline
+  monthlyCapUsd: number
 }
 
 export function createApp(options: AppOptions) {
@@ -39,7 +44,12 @@ export function createApp(options: AppOptions) {
 
   app.get('/api/health', (_req, res) => { res.json({ ok: true }) })
   app.use('/api/auth', authRoutes(options))
-  app.get('/api/me', requireUser(options.pool), (_req, res) => { res.json({ user: res.locals.session.user }) })
+  app.get('/api/me', requireUser(options.pool), async (_req, res) => {
+    const { user } = res.locals.session
+    const { secondsToMidnight: _, ...usage } = await usageOf(options.pool, user.id)
+    res.json({ user, usage })
+  })
+  app.use('/api/parse', parseRoutes(options))
 
   app.use(() => { throw new ApiError(404, 'NOT_FOUND', 'Not found.') })
   app.use(errorHandler)

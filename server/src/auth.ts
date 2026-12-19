@@ -28,7 +28,7 @@ const tooMany = (seconds: number) =>
   new ApiError(429, 'RATE_LIMITED', 'Too many tries. Please wait a bit.', Math.max(1, Math.ceil(seconds)))
 
 /** Counts tries per key in memory. Enough for one server; the 5-guess limit per code lives in the database. */
-function createLimiter(max: number, windowSeconds: number) {
+export function createLimiter(max: number, windowSeconds: number) {
   const seen = new Map<string, { count: number; resetAt: number }>()
   return (key: string) => {
     const now = Date.now()

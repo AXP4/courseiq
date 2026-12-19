@@ -2,14 +2,13 @@ import { useState, useEffect } from 'react'
 import useLocalStorage from './hooks/useLocalStorage'
 import { COURSE_COLORS } from './constants/colors'
 import { resolveAssessmentDates, validateExplicitDateDays, normalizeCourseSchedule } from './utils/calendarUtils'
-import { isDevMode } from './utils/gemini'
+import { isDevMode } from './utils/devMode'
 import Dashboard from './components/Dashboard'
 import FocusedCourseView from './components/FocusedCourseView'
 import Settings from './components/Settings'
 import ConfirmationScreen from './components/ConfirmationScreen'
 
 export default function App({ user, onLogout }) {
-  const [apiKey, setApiKey] = useLocalStorage('courseiq_api_key', '')
   const [semester, setSemester] = useLocalStorage('courseiq_semester', null)
   const [courses, setCourses] = useLocalStorage('courseiq_courses', [])
   const [semesterSchedules, setSemesterSchedules] = useLocalStorage('courseiq_semester_schedules', {})
@@ -87,16 +86,10 @@ export default function App({ user, onLogout }) {
       <Settings
         user={user}
         onLogout={onLogout}
-        apiKey={apiKey}
-        onUpdateKey={(k) => setApiKey(k)}
-        onDeleteKey={() => {
-          setApiKey('')
-        }}
         onClearAll={() => {
           setCourses([])
           setSemester(null)
           setSemesterSchedules({})
-          setApiKey('')
           setView('dashboard')
         }}
         onBack={() => setView('dashboard')}
@@ -142,7 +135,6 @@ export default function App({ user, onLogout }) {
       semesterSchedules={semesterSchedules}
       courses={semesterCourses}
       setCourses={setCourses}
-      apiKey={apiKey}
       onOpenSettings={() => setView('settings')}
       onOpenCourse={(id) => {
         setSelectedCourseId(id)
