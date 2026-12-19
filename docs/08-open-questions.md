@@ -8,7 +8,7 @@
 | Q1 | Backend language | **Node.js** |
 | Q2 | JavaScript or TypeScript | **TypeScript** |
 | Q3 | Is Postgres free on Azure for Students? | **Yes**: Flexible Server B1MS, 750 h/month for 12 months, 32 GB |
-| Q4 | Frontend hosting | ~~Netlify~~ → **Azure Static Web Apps (Free)** (changed 2026-12-17) |
+| Q4 | Frontend hosting | **GitHub Pages** (D58; v3 was on Netlify) |
 | Q5 | Output schema | **Test-runner (GT) schema** (React screens get rewritten) |
 | Q6 | Demo data / DB wiped on teardown | Moot: **runs non-stop**, so data persists. Any future teardown backs up to the laptop first. |
 | Q7 | Accuracy bar | **12/12 on critical fields** (weights, counts, dates, date_source); warnings OK on non-critical fields; plus an honest score on 2–3 hold-out outlines |

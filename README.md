@@ -82,7 +82,7 @@ Without email settings, login codes are printed in the server's terminal. After 
 
 1. **v1:** Python and FastAPI with hand-written rules
 2. **v2:** text extraction, Llama 3.3 on Groq, and regex cross-checks
-3. **v3:** the whole PDF sent to Gemini from the browser, using each user's own API key
+3. **v3:** the whole PDF sent to Gemini from the browser, using each user's own API key; a static site on Netlify with no backend
 4. **v4 (current):** full stack, with accounts, a database and one server-held AI key
 
 Code from earlier versions is in [`archive/`](archive/README.md).

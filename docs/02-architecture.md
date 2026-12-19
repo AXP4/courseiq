@@ -25,7 +25,7 @@ Azure App Service: Node.js + Express server
 - **Keep in the browser:** `calendarUtils.js` (date math), `gradeCalculator.js`, `holidays.js`. They're pure functions and need no server.
 - **Remove:** `ApiKeySetup.jsx`, the Gemini call, `localStorage` as the source of truth for courses.
 - **Add:** an email-code login screen, an API client, an admin semester page, a "backend offline" banner, and the weight-sum warning on `ConfirmationScreen`.
-- **Hosting:** **Azure Static Web Apps, Free plan** (decided 2026-12-17; Netlify dropped). Free, supports custom domains with free HTTPS, and keeps everything in one Azure account. `netlify.toml` is the v3 leftover; move it to `archive/` when v4 ships.
+- **Hosting:** **GitHub Pages** at `courseiq.ca` (D58). v3 was a static site on Netlify with no backend; that address now only redirects here.
 - **Data format:** Claude returns the **test-runner (GT) schema** (decided, Q5): `sections` object, `instructors[]`, `teaching_assistants[]`, `grading_components[]` with `children[]`, `pass_conditions[]`, `week_number` date source. The React components (`CourseUpload`, `ConfirmationScreen`, `FocusedCourseView`, `Calendar`, `GradeCalculator`, `SectionPicker`) and `calendarUtils.js`/`gradeCalculator.js` must be **rewritten for that schema**. Upside: one schema everywhere, and the test runner compares Claude's output to `ground_truth.mjs` directly, with no adapter.
 
 ### Backend (new, e.g. `server/` at the repo root)

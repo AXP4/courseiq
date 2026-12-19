@@ -23,7 +23,7 @@ A UofC student taking 4–6 courses has every deadline, grade weight and passing
 | Grade calculator scores | React memory only, lost on page change | **Saved** with the course |
 | Duplicate outlines | Each upload is parsed again | **Shared parse cache** by exact file hash |
 | Cost protection | N/A (user's own key) | Per-user quotas, upload limits, monthly spend cap |
-| Hosting | Netlify (static) | Frontend: **Azure Static Web Apps (free)** at `courseiq.ca`; backend + DB: **Azure free tier, running non-stop** until ~Dec 2027 |
+| Hosting | Netlify (static) | Frontend: **GitHub Pages** at `courseiq.ca`; backend + DB: **Azure free tier, running non-stop** until ~Dec 2027 |
 | Course data format | v3 app schema | **Test-runner (GT) schema** everywhere (screens rewritten) |
 
 ## Features (v4 scope)

@@ -1,7 +1,14 @@
+# The old v3 site (courseiq.netlify.app) only sends people to the current one.
+# CourseIQ itself isn't hosted here.
 [build]
-  base    = "courseiq"
-  command = "npm run build"
-  publish = "dist"
+  command = "echo nothing to build"
+  publish = "old-site"
+
+# old-site/sw.js exists, so it is served as is; everything else is redirected
+[[redirects]]
+  from = "/*"
+  to = "https://courseiq.ca/"
+  status = 301
 
 [[headers]]
   for = "/sw.js"
