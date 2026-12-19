@@ -1,8 +1,17 @@
 # CourseIQ — Developer Reference
 
+## ⚠️ Current Status — Read First (updated 2026-12-19)
+
+- **`courseiq/` and `server/` are v4** (React + TypeScript website, Express server, Postgres, Claude Haiku), live at https://courseiq.ca. v3's screens and prompt are in git history and `archive/`.
+- **v4 decisions so far:** server in **TypeScript**; frontend on **GitHub Pages** (Azure Static Web Apps is blocked for the student account, D58; Netlify dropped); Claude outputs the **test-runner (GT) schema** (so React screens + calendar/grade utils get rewritten for it); the app **runs non-stop until ~Dec 2027** because Azure free services cover it (Postgres Flexible Server **B1MS** 750 h/month for 12 months, ≤ 32 GB, no HA/geo-backup; App Service **F1** always free); accuracy bar **12/12 on critical fields** + hold-out score; limits 10/day, 25/semester, $3/month Claude cap, ≤ 5 MB / ≤ 30 pages; **frontend also moves to TypeScript** during the rewrite; custom domain **`courseiq.ca`** (bought at Wix 2026-12-17, domain only) goes on the frontend only (F1 can't use custom domains); old code moved to `archive/`.
+- **v4 progress:** Phase 1 spikes done. Code email reaches the UofC inbox. **Haiku 5.5 at `high` effort: all critical fields right on all 17 outlines** in nine saved runs re-graded with the final code (~US$0.008 each); only the `in_class` label still slips now and then. Run from `server/`: `node --env-file=.env spikes/parse.mjs --run=NAME [IDs]`; add `--rescore` to re-score a saved run without API calls. Claude only reports what the outline says; arithmetic and lookups are in `server/src/parse/complete.ts` (D43-D50); never ask Claude to calculate. The 5 Fall 2026 outlines and keys (`courseiq/test/ground_truth_fall2026.mjs`) are gitignored because they name real staff; without them the checker uses the other 12. Owner accepted this accuracy on 2026-12-19 and skipped the hold-out test, so never claim a score on unseen outlines. **Phase 2 (server + login) is built** on branch `feat/v4-server`: Express in `server/src/`, SQL in `server/migrations/`, tests in `server/test/`. Run `npm run dev` in `server/` (starts its own Postgres on port 5433, then the API on 3001) and `npm run dev` in `courseiq/` (forwards `/api` to it). `npm test` and `npm run typecheck` in `server/`. With no `ACS_*` settings, login codes print in the terminal. **Phase 3 (parsing on the server)**: `server/src/parse/` (`routes.ts` = limits, cache and cost; `prompt.ts`; `schema.ts` = shape check; `complete.ts` = all arithmetic). **Phase 4 (courses, semesters, scores) is built** too: the website is TypeScript, uses the server's format everywhere, and saves courses and marks to the account; the admin sets semester dates in Settings → Semester dates. `MONTHLY_CAP_USD` in `server/.env` is the monthly AI budget (default 3). Next: Phase 5 is mostly covered by `spikes/parse.mjs`, then Phase 6. **v4 is hosted since 2026-12-19**: https://courseiq.ca, API https://courseiq-api.azurewebsites.net; how to update it is in `docs/06-build-plan.md` → Phase 6. `server/spikes/` holds the parsing experiments; the Claude key is in `server/.env` (gitignored). Output is plain JSON validated by the server (D41).
+- **v4 plan:** **Node.js + Express** backend (confirmed) on **Azure** (App Service + PostgreSQL), grade calculator gets an **"overall %" mode per component** (enter D2L's overall instead of each item; see `docs/03-data-model.md` → `scores`), **Claude Haiku 5.5** (`claude-haiku-5-5`) called server-side with one owner key, **passwordless login by emailed 6-digit code to `@ucalgary.ca`** (Microsoft SSO was tried and blocked by UofC IT, D38; emails via Azure Communication Services), admin-set semester dates, shared parse cache by exact file SHA-256, per-user quotas, $5/month cap, and optional **Bicep** rebuild scripts (it runs non-stop on Azure's free tier).
+- **All v4 planning lives in [`docs/`](docs/README.md).** Start with `docs/README.md`, then `docs/08-open-questions.md` (unanswered owner decisions). `docs/07-decision-log.md` records every decision and why, so don't re-litigate settled choices.
+- Azure runs on a student subscription: stay inside the free SKUs. A $5/month budget alert exists, but budgets only email and never stop spending.
+
 ## What It Is
 
-CourseIQ is a web app for University of Calgary students. It parses course outline PDFs using the Gemini API (gemini-2.5-flash), extracts assessments, grading components, and section schedules, then renders a semester-wide calendar with computed due dates, a per-course grade calculator with drop-lowest logic, and passing-requirement alerts.
+CourseIQ is a web app for University of Calgary students. It reads course outline PDFs with Claude, then shows a semester calendar with worked-out due dates, a per-course grade calculator with drop-lowest logic, and passing requirements. Courses and marks are saved to the student's account.
 
 Target user: UofC undergrad managing 4–6 courses per semester.
 
@@ -12,178 +21,80 @@ Target user: UofC undergrad managing 4–6 courses per semester.
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 18, Vite 5, Tailwind CSS 3 |
-| AI / Parsing | Gemini API (`gemini-2.5-flash`), temperature 0, native PDF input (base64 `inline_data`) |
-| PDF extraction | `pdfjs-dist` (browser), `pdf-parse` (Node/test runner) |
-| Persistence | `localStorage` (courses, API key, semester) + `sessionStorage` (parse cache) |
-| Backend | None — fully client-side |
+| Website | React 18, TypeScript, Vite 5, Tailwind CSS 3 |
+| Server | Node 24 (runs TypeScript directly), Express 5, zod 4 |
+| Database | PostgreSQL (local: port 5433) |
+| AI | Claude Haiku 5.5, called by the server only |
 
-Entry point: `courseiq/src/main.jsx` → `App.jsx`
-Dev server: `npm run dev` (Vite, port 5173)
+| Where | Command | What |
+|---|---|---|
+| `server/` | `npm run dev` / `npm test` / `npm run typecheck` | Database + API on 3001 / tests |
+| `courseiq/` | `npm run dev` / `npm test` / `npm run typecheck` | Website on 5173 / unit tests for the calendar and grade maths |
 
 ---
 
 ## Project Layout
 
 ```
-courseiq/
-  src/
-    App.jsx                     — root state, routing, re-resolution on semester change
-    components/
-      ApiKeySetup.jsx           — first-run API key prompt
-      Dashboard.jsx             — course grid + calendar
-      SemesterSelector.jsx      — season/year + date pickers
-      CourseUpload.jsx          — PDF drop/upload, Gemini call, SectionPicker
-      ConfirmationScreen.jsx    — edit parsed data before saving
-      FocusedCourseView.jsx     — 3-tab detail view (info, calculator, calendar); Info tab always shows Passing Requirements and Late Policy boxes (even when empty); no "undated components" box
-      Calendar.jsx              — month-view calendar with event chips; UnscheduledSection shows Registrar note for Final Exam items and date_hint for other unknown-date items
-      CourseCard.jsx            — card on dashboard
-      GradeCalculator.jsx       — interactive calculator with drop-lowest
-      Settings.jsx              — API key mgmt, dev mode, clear data
-    utils/
-      gemini.js                 — PARSE_PROMPT + Gemini API call (native PDF) + all utility exports (isDevMode, validateSemesterLabel, semesterMatches, fileToBase64, …)
-      groq.js                   — RETIRED shim; re-exports from gemini.js (kept for archive)
-      preExtract.js             — RETIRED regex pre-extractor (kept for archive)
-      conflictResolution.js     — RETIRED conflict resolution logic (kept for archive)
-      pdfExtract.js             — RETIRED pdfjs-dist wrapper for raw text extraction (kept for archive)
-      calendarUtils.js          — date math, pattern resolution, event generation
-      gradeCalculator.js        — drop-lowest calculation logic
-      holidays.js               — Alberta statutory holidays + term break dates
-      mockData.js               — MOCK_COURSE for dev mode
-    constants/
-      colors.js                 — 10 COURSE_COLORS presets
-    hooks/
-      useLocalStorage.js        — localStorage hook
-  test/
-    ground_truth.mjs            — 12 course ground truths (new schema)
-    runner.mjs                  — test harness (PARSE_PROMPT_V2 + pre-extractor + compare)
-    debug_pre.mjs               — scratch debug script (gitignored-worthy, not production)
-    outlines/                   — place PDFs here (filename must contain the ID, e.g. ENSF338.pdf)
-    outlines/.cache/            — cached Groq parse results per ID (gitignored)
-    .last-results.json          — tracks passing IDs for --only-failing (gitignored)
-  vite.config.js
-  package.json
+courseiq/src/
+  main.tsx → AuthGate.tsx → App.tsx   App holds semesters, courses and the current screen; every save goes through it
+  types.ts                 re-exports the server's types (types only, so no server code ends up in the website)
+  components/
+    AuthGate, LoginScreen  login; "server is offline" screen
+    Dashboard, CourseCard  semester picker, course cards, calendar filter
+    CourseUpload           PDF upload → SectionPicker → ConfirmationScreen
+    ConfirmationScreen     review and edit before saving; warns when weights don't add up to 100
+    FocusedCourseView      one course: info, grade calculator, calendar
+    Calendar, UndatedItems calendar by month; "No date yet" list, where the student fills in dates
+    DateFields             the one date editor (once / weekly / every 2 weeks)
+    GradeCalculator        marks, "Each item ↔ Overall %", "What do I need?"; saves by itself
+    SemesterAdmin          admin only: each semester's dates
+    Settings, Modal, SectionPicker
+  utils/
+    api.ts                 every call to the server, typed
+    schedule.ts            course + semester → calendar events and undated items; changes to dates
+    grades.ts              grade maths
+    course.ts              sections, item kinds, names, weights, blank items
+    dates.ts, holidays.ts, semesters.ts   date maths in UTC text, UofC closed days, weeks and suggested dates
+    sampleCourse.ts, devMode.ts           developer mode
+courseiq/test/
+  schedule.test.ts, grades.test.ts        unit tests (npm test)
+  ground_truth.mjs, ground_truth_fall2026.mjs   answer keys for 17 outlines
+  runner.mjs               the old Groq runner; its compare() is still used by server/spikes/parse.mjs
+  outlines/                the PDFs (filename must contain the ID, e.g. ENSF338.pdf)
+server/
+  src/app.ts               routes; auth.ts, semesters.ts, courses.ts, parse/
+  src/shapes.ts            what the website saves and loads (zod), and its types
+  migrations/              SQL, run automatically on start
+  test/                    one test database per file (add new ones to scripts/db.mjs)
+  spikes/                  parsing experiments
+archive/                   v1 Python, v2 Groq, v3 Gemini code (see archive/README.md)
+docs/                      v4 planning docs
+netlify.toml               live v3 site only; archive it when v4 ships
 ```
 
 ---
 
-## Two Separate Schemas — App vs Test Runner
+## Saved Data
 
-**Critical distinction**: the app and the test runner use different JSON schemas.
+There is one course format everywhere: the one below ("Test Runner Schema"), checked by `server/src/parse/schema.ts`.
 
-| | App (`gemini.js` → `PARSE_PROMPT`) | Test runner (`runner.mjs` → `PARSE_PROMPT_V2`) |
-|---|---|---|
-| Sections | Flat array `sections: [{ section, meetingDays, instructor }]` | Nested object `sections: { lectures, labs, tutorials, seminars }` |
-| Instructors | Embedded in each section entry | Separate `instructors[]` array with `sections` sub-object |
-| TAs | `teachingAssistants: [{ name, email }]` | `teaching_assistants[]` with `sections` sub-object |
-| Grading | `gradingComponents[]` (flat, no children) + `assessments[]` (flat) | `grading_components[]` with embedded `children[]` |
-| AI policy | Enum: `"prohibited"` / `"permitted_with_restrictions"` / `"not_stated"` | Verbatim text string or null |
-| Late policy | `latePenaltyPolicy: ""` | `late_policy: "verbatim text or null"` |
-| Pass conditions | `passingRequirements: ["..."]` (strings) | `pass_conditions: [{ assessment_name, condition, value, note }]` |
-| Date source | 3 values: explicit / computed_from_pattern / unknown | 4 values: adds `"week_number"` |
-
-The test runner's `adapt()` function detects which schema a cached JSON uses (new = `sections` is an object, old = `sections` is an array) and normalises accordingly.
-
----
-
-## App Data Schemas (used by `gemini.js`, `calendarUtils.js`, React components)
-
-### Course
-
-```js
-{
-  id: "uuid-v4",
-  courseCode: "CPSC 441",
-  courseName: "Computer Networks",
-  semester: "Spring",          // "Winter" | "Spring" | "Summer" | "Fall"
-  year: 2026,
-  deliveryMode: "In-Person",   // "In-Person"|"Online Async"|"Online Sync"|"Hybrid"|""
+```ts
+SavedCourse = {
+  id, semesterId,
+  data: Course,                       // the student's own copy, with their edits
+  selectedSections: { labs: "B02" },  // only types with more than one section
   color: { bg, light, text, border },
-
-  sections: [
-    {
-      section: "L01",          // "ALL" only when no section codes exist in the outline
-      sectionType: "Lecture",  // "Lecture" | "Lab" | "Tutorial" | "Seminar" — from PDF description
-      meetingDays: ["Monday", "Wednesday", "Friday"],  // ALWAYS full English names
-      meetingTime: "10:00-10:50",  // ALWAYS full range, never just start time
-      instructor: { name, email, office, officeHours }
-    }
-  ],
-  selectedSections: {
-    "Lecture": { section: "L01", meetingDays: [...], ... },
-    "Lab":     { section: "B01", ... }
-  },
-  teachingAssistants: [{ name, email }],
-
-  gradingComponents: [
-    {
-      name: "Assignments",
-      weight: 30,
-      dropLowest: false,
-      unknownTotal: false,
-      totalCount: 4,
-      countedCount: 4,
-      mandatoryMinimum: null,
-      mandatoryMinimumNote: ""
-    }
-  ],
-  letterGradeScale: [{ letter: "A+", min: 95, max: 100 }],
-  passingRequirements: ["Must score at least 50% on the final exam"],
-  latePenaltyPolicy: "...",
-  aiPolicy: "prohibited" | "permitted_with_restrictions" | "not_stated",
-  assessments: [ /* see Assessment schema below */ ],
-  startDate: "2026-05-04",
-  endDate: "2026-06-20"
+  scores: { "Labs": { mode: "items" | "overall", overall: "92", items: ["100", ""] } }  // marks as typed
 }
+Semester = { id, season, year, firstDayOfClasses, lastDayOfClasses, startOfExams, endOfExams, termBreakStart, termBreakEnd }
 ```
 
-### Assessment
-
-```js
-{
-  name: "Assignment 1",
-  weight: null,
-  type: "assignment" | "exam" | "quiz" | "lab" | "other",
-  date_source: "explicit" | "computed_from_pattern" | "unknown",
-  needs_semester_start: false,
-  requires_section_selection: false,
-  conditional: false,
-
-  // explicit:
-  open_date: "2026-05-11", open_time: "08:00",
-  close_date: "2026-05-25", close_time: "23:59",
-
-  // computed_from_pattern only:
-  open_day_of_week: "Monday", close_day_of_week: "Sunday",
-  frequency: "weekly" | "biweekly",
-  starts_week: 1, totalCount: 10,
-
-  // when date_source = "unknown" and partial date language exists in outline:
-  date_hint: "Week of January 26, in registered lab",  // null otherwise
-
-  // set by calendarUtils.resolveAssessmentDates():
-  _computed: true,
-  dayMismatch: false,
-  dayMismatchNote: "2026-05-11 falls on Tuesday — expected Monday",
-  awaiting_section: false
-}
-```
-
-### Semester
-
-```js
-{
-  season: "Winter", year: 2026,
-  firstDayOfClasses: "2026-01-12", lastDayOfClasses: "2026-04-08",
-  startOfExams: "2026-04-14", endOfExams: "2026-04-25",
-  termBreakStart: "2026-02-17",  // null for Spring/Summer
-  termBreakEnd: "2026-02-21"
-}
-```
+Browser `localStorage` only holds `courseiq_session` (login token), `courseiq_semester_id` (last semester viewed) and `courseiq_dev_mode`.
 
 ---
 
-## Test Runner Schema (used by `ground_truth.mjs` and `PARSE_PROMPT_V2`)
+## Test Runner Schema (the one course format, used everywhere)
 
 ```js
 {
@@ -261,7 +172,7 @@ The test runner's `adapt()` function detects which schema a cached JSON uses (ne
 
   pass_conditions: [{
     assessment_name: "Final Exam",
-    condition: "min_percent" | "min_grade" | "attempt_all" | "submit_all",
+    condition: "min_percent" | "min_grade" | "must_pass" | "attempt_all" | "submit_all",
     value: 50,   // number for min_percent, letter string for min_grade, null for others
     note: "Must earn 50% on the final exam."
   }],
@@ -273,87 +184,14 @@ The test runner's `adapt()` function detects which schema a cached JSON uses (ne
 
 ---
 
-## Parsing Rules — App Prompt (`PARSE_PROMPT` in `gemini.js`)
+## Parsing Rules
 
-The full prompt is the `PARSE_PROMPT` constant in `src/utils/gemini.js`. It targets the **app schema** and is sent to Gemini with the PDF as native `inline_data` (no text extraction step for the AI call). Key rules follow.
+The prompt is `server/src/parse/prompt.ts`. Claude only reports what the outline says; all arithmetic and lookups are in `complete.ts` (D50). Changing the prompt changes `PROMPT_VERSION`, so every outline is paid for again once.
 
-### Extraction Principle — Non-Negotiable
-
-Store a value **only when those exact characters appear in the source text**. Store `null` whenever the information is absent, implied, or would require any reasoning.
-
-**FORBIDDEN — the parser must never:**
-- Infer a time from context
-- Calculate close_time from open_time + duration
-- Fill in `23:59` as a default (only if document literally says "11:59 PM" or "23:59")
-- Assume a date from surrounding schedule patterns
-- Derive anything — extraction only
-- Treat "week of [date]" as an explicit date — use `date_source: "unknown"` unless a specific weekday is stated
-
-### Course Name Extraction
-
-Extract only the human-readable title (e.g., "Discrete Mathematics"). Do NOT copy the PDF header format — exclude course code, dashes, section numbers, all-caps. Convert all-caps titles to title case.
-
-### Critical: Relative Due Dates
-
-When due dates are defined as "due the day before the next lab":
-- `close_date` for entry N = `open_date` of entry (N+1) minus 1 calendar day — computed independently per entry
-- Final entry always gets `close_date: null`
-- Only applies when all `open_dates` are explicitly listed
-
-### Date Sources
-
-| `date_source` | Meaning |
-|---|---|
-| `"explicit"` | At least one concrete date is written |
-| `"computed_from_pattern"` | Recurring pattern (every Sunday, weekly labs, etc.) |
-| `"unknown"` | Graded item exists but no date and no pattern |
-
-`needs_semester_start: true` only when `date_source = "computed_from_pattern"`.
-
-### UofC Section Code Conventions (enforced in PARSE_PROMPT)
-
-| Prefix | Type | sectionType value |
-|---|---|---|
-| L (L01, L02…) | Lecture | `"Lecture"` |
-| B (B01, B02…) | Lab | `"Lab"` |
-| T (T01, T02…) | Tutorial | `"Tutorial"` |
-| S (S01, S02…) | Seminar | `"Seminar"` |
-
-The PDF description of a section (e.g. "Lab 01") determines both the section code prefix AND the `sectionType` value. PARSE_PROMPT enforces this explicitly so Gemini never assigns T prefix to a lab.
-
-UofC day codes: `M=Monday, T=Tuesday, W=Wednesday, R=Thursday, F=Friday`. These are DAY CODES in the days column — distinct from section identifier codes like T01/T02.
-
-`sections[].meetingTime` always stores the **full time range** (e.g. `"10:00-10:50"`), not just the start time. The start-time-only rule applies only to the `assessments[]` array's `open_time` field.
-
-### Instructor Mapping (App Prompt)
-
-- `"ALL"` is **only** valid when no lecture section codes appear anywhere in the outline
-- If any section codes exist (L01, L02, etc.), create one entry per section — even if same instructor teaches all
-- **One entry per section code** — when multiple co-instructors share the same section code, create ONE entry (not one per instructor). No duplicate section codes in `sections[]`.
-- TAs are **never** section instructors
-- Multi-instructor courses: ALL named instructors must be extracted; none may be omitted
-
-### countedCount Rule
-
-`countedCount = totalCount − droppedCount`. NEVER set `countedCount` to the drop count.
-- "4 projects, drop lowest 1" → `totalCount: 4, countedCount: 3`
-- "6 quizzes, drop lowest 2" → `totalCount: 6, countedCount: 4`
-
-### date_hint Field
-
-When `date_source: "unknown"` but the outline contains partial date language ("week of January 26", "sometime in February"), copy that language verbatim into `date_hint`. Displayed in the Unscheduled section so the student knows roughly when to expect the item. `null` when no date language exists.
-
-### Pattern vs Explicit Dates
-
-When an outline says "labs due Mondays starting week 2" with no individual dates listed, this is `date_source: "computed_from_pattern"` — NEVER generate explicit dates by calculation. The app handles date generation from the pattern.
-
-### AI Policy (App Prompt — enum)
-
-Exactly one of: `"prohibited"` / `"permitted_with_restrictions"` / `"not_stated"`
-
-### In-Person Session Times (assessments only)
-
-Extract **only the session start time** as `open_time` for assessments. End times are never stored in assessments. For `sections[].meetingTime`, always store the full range.
+- Section codes: L = lecture, B = lab, T = tutorial, S = seminar. Day codes: M, T, W, **R = Thursday**, F.
+- `counted_count = total_count − dropped_count`, never the drop count itself.
+- Unknown total ("lowest 4 dropped", no total): `unknown_total: true`, `total_count` = the drop count, `counted_count: 0`.
+- `close_day_of_week === open_day_of_week` means due **the same day** (v3 read it as a week later).
 
 ---
 
@@ -390,112 +228,47 @@ Safety: if stripping removes >70% of text, return original unchanged.
 
 ---
 
-## Calendar & Date Resolution (`calendarUtils.js`)
+## Calendar (`schedule.ts`)
 
-### Semester Defaults
+**Nothing is stored.** `scheduleOf(course, semester)` works out every event on each view, so corrected semester dates or another lab section apply at once (D55).
 
-`getSemesterDefaultSchedule(season, year)` returns pre-filled dates. The UI warns users to verify.
-
-| Season | Approx dates | Term break |
-|---|---|---|
-| Winter | Jan 12 – Apr 25 | Family Day week (3rd Monday Feb) |
-| Spring | May 4 – Jun 20 | None |
-| Summer | Jun 29 – Aug 18 | None |
-| Fall | Sep 1 – Dec 19 | Remembrance Day week (Nov 11) |
-
-### Pattern Resolution (`resolveAssessmentDates`)
-
-- Starts at `starts_week` (1-indexed from `firstDayOfClasses`)
-- Increments by `frequency` (weekly=1, biweekly=2), generates `totalCount` instances
-- **Collision check anchored to `open_date`** — the lab's *session* day (not its due date) is what collides with holidays/midterms/term-break; `primaryDate = openDate || closeDate` ensures the correct date is used even when `close_date` is a week later
-- **Labs only — skip and reschedule** (count preserved): statutory holidays, inside term break, and days when a midterm-named exam (`type: 'exam'`, `/midterm/i` in name, `date_source: 'explicit'`) is scheduled
-- **End-of-classes cap**: generation stops (break, not continue) once `primaryDate > lastDayOfClasses` — labs never spill into the exam period; the `close_date` of the last instance may legitimately fall slightly later (e.g. report due during exam week)
-- **`close_day_of_week === open_day_of_week`**: resolved as "due the following [same weekday]" (+7 days), not same day — specifying an identical close day is never "submit during the session" (for that you'd omit `close_day_of_week` and let it fall back to `open_date`)
-- Safety cap: `targetCount × 10` iterations
-
-### Day-of-Week Normalization
-
-Accepts full names (`"Monday"`), 3-letter (`"Mon"`), or UofC codes: `M=Monday, T=Tuesday, W=Wednesday, R=Thursday, F=Friday, S=Saturday, U=Sunday`.
-
-### Course Schedule Normalization (`normalizeCourseSchedule`)
-
-Called in `App.jsx` at save time (on confirm). Converts any abbreviated day names in `sections[].meetingDays` and `selectedSections[].meetingDays` to full English names using `_normalizeDayOfWeek` — so `"R"` → `"Thursday"`, `"M"` → `"Monday"`, etc. This is a belt-and-suspenders fix: the PARSE_PROMPT already instructs Gemini to expand abbreviations, but normalization ensures the stored data is always correct regardless of what the parser returned.
-
-### Day Mismatch Validation (`validateExplicitDateDays`)
-
-Checks explicit-date labs/assignments against section's expected day. Sets `dayMismatch: true` + `dayMismatchNote`. Shown as ⚠ warning in calendar.
-
-**dayMismatch cascade** (second pass): when a `close_date_derived` assessment's close date is derived from the next item's open date, and that next item has a day mismatch, the flag cascades. The cascade is **type-scoped** — only propagates from a source assessment of the same type (e.g. lab→lab only). This prevents Final Project (type `assignment`, flagged for opening on non-lecture day) from falsely cascading its mismatch onto a Lab's derived close date.
-
-### Semester Label Validation (`validateSemesterLabel` in `gemini.js`)
-
-Cross-checks parsed semester against earliest assessment date. Corrects mislabeled outlines, sets `_mislabeled: true`. Month → season: Jan–Apr = Winter, May–Jun = Spring, Jul–Aug = Summer, Sep–Dec = Fall.
+- **Repeating items:** start in the week of the real first date if there is one, else `starts_week`. They stop at the item count or the last day of classes.
+- **Labs and in-class items** skip holidays and the term break and keep their count (they move to the next free week). Labs also skip midterm days. Other deadlines stay put and get a ⚠ note.
+- **"Week 4"** (`week_number`) and **"week of January 26"** (one date in `date_hint`) become dates using the item's weekday or the student's own section. Two dates in one hint: ask the student.
+- **In a lab/tutorial:** day and time come from the chosen section. With one section there's nothing to choose. Not chosen yet → "Pick your section".
+- **One event or two?** Something you sit through (exam, quiz, lab, in class, up to 4 hours) is one event with an end time. An online window is "Opens" + "Due".
+- **Warnings:** a date on a holiday or in the break; an explicit lab date on a weekday the section doesn't meet.
+- **Removing** one week of a repeating item adds it to `skip_weeks`. Removing "Lab 3" renumbers the later ones and repairs "due the day before the next lab".
+- Dates are `YYYY-MM-DD` text and the maths is in UTC, so daylight saving can't shift a day.
 
 ---
 
-## Grade Calculator (`gradeCalculator.js`)
+## Grade Calculator (`grades.ts`)
 
-### `getComponentResult(comp, rawScores)`
-
-- **Unknown-total mode** (`unknownTotal=true`): empty slots not treated as zeros; student adds dynamically
-- **Fixed-total mode**: drop-lowest with value-based sort (tiebreak: drop highest index)
-- Priority order: all-100 auto-drop → all-filled value-drop → over-filled partial-drop → under-filled accumulate normally
-
-### `calculateCurrentGrade(components, scores)`
-
-Sums weighted component averages; only counts filled weights in denominator.
-
-### `calculateNeeded(components, scores, target)`
-
-Average needed on remaining components. Handles already-achieved, impossible, and all-done states.
+- `componentResult(component, score)` is the only place a component gets its grade; overall mode returns the overall mark and skips drop-lowest.
+- A component with no marks is left out. Once it has one, **empty boxes count as 0**, and "What do I need?" treats it as finished (kept from v3).
+- Drop-lowest: on a tie the later mark is dropped. If all the marks that count are 100, the rest is shown as dropped.
+- Items with their own different weights (COMS 363 quizzes: 10/20/10) count by weight.
+- Letter grade: the highest grade whose `min` is reached; `max` is ignored (D42).
+- Marks save 0.6 s after typing, and at once when leaving the page or tab. Saves go out one by one.
 
 ---
 
-## Alberta Holidays (`holidays.js`)
+## Holidays and semester dates
 
-`getHolidayList(year)`:
-- **Fixed**: New Year's Day (Jan 1), Canada Day (Jul 1), Remembrance Day (Nov 11), Christmas Day (Dec 25)
-- **Floating**: Family Day (3rd Monday Feb), Victoria Day (Monday before May 25), Thanksgiving (2nd Monday Oct), Good Friday (Easter − 2; Meeus/Jones/Butcher algorithm)
-
-`getDefaultTermBreak(season, year)`:
-- Winter → Family Day week (Mon–Fri)
-- Fall → Remembrance Day week (Mon–Fri)
-- Spring/Summer → `{ termBreakStart: null, termBreakEnd: null }`
+`holidays.ts` lists UofC's closed days, including Labour Day, Truth and Reconciliation Day, Heritage Day and Easter Monday (the first three were missing in v3). `semesters.ts` suggests dates to the admin: the Registrar's published ones for Spring 2026 to Winter 2027, otherwise typical ones. Source: https://www.ucalgary.ca/registrar/dates
 
 ---
 
-## localStorage Keys
+## Upload Flow
 
-| Key | Contents |
-|---|---|
-| `courseiq_api_key` | Gemini API key (`AIza…`) |
-| `courseiq_semester` | Active semester object |
-| `courseiq_courses` | Full courses array (all semesters, never trimmed) |
-| `courseiq_semester_schedules` | `{ "Winter-2026": {...}, ... }` |
-| `courseiq_dev_mode` | `"true"` / `"false"` |
+1. Up to 3 files at a time → `POST /api/parse` (limits, cache and cost: `docs/04-api-spec.md`)
+2. An outline from another semester is refused on the website
+3. `withItems()`: a component without items gets one, so it shows up as "No date yet"
+4. SectionPicker, if any type has more than one section → ConfirmationScreen → `POST /api/courses`
+5. Later edits are shown at once and saved in the background; if a save fails, the app says so and reloads the server's version
 
-`sessionStorage`: `courseiq_parse_cache__<filename>` — per-file parse cache, cleared on tab close. Cache entries are stored as `{ course }`. On a cache hit the course is replayed directly with no API call.
-
----
-
-## Upload & Parse Flow (App)
-
-1. User drops PDF
-2. Check sessionStorage cache (hit → skip steps 3–4 entirely; use cached result directly)
-3. `fileToBase64(file)` → base64
-4. `parseCourseOutline(pdfBase64, apiKey)` → Gemini (native PDF, base64 `inline_data`) → JSON
-5. `validateSemesterLabel(parsed)` → correct mislabeled semester
-6. `semesterMatches(parsed, selectedSemester)` → warn if mismatch
-7. `setCache(fileName, course)` → cache the result
-8. Multi-section course → SectionPicker modal
-9. ConfirmationScreen → user reviews/edits
-10. On confirm: assign UUID, assign color from COURSE_COLORS (cycles at 10), `normalizeCourseSchedule()`, `resolveAssessmentDates()`, `validateExplicitDateDays()`, save to localStorage
-
-Rate-limit handling: parses Gemini error `retryDelay` field and auto-retries. Daily quota (TPD) errors thrown immediately — no retry.
-
-Dev mode: returns `structuredClone(MOCK_COURSE)` immediately. Toggle in Settings. DEV badge bottom-right.
-
-sessionStorage cache format: `{ course }` — simple wrapper, cleared on tab close.
+If some files fail, the student can retry them or continue with the rest.
 
 ---
 
@@ -503,16 +276,19 @@ sessionStorage cache format: `{ course }` — simple wrapper, cleared on tab clo
 
 | File | Reason retired |
 |---|---|
-| `src/utils/preExtract.js` | Regex cross-check built for Groq; redundant with Gemini's accuracy |
-| `src/utils/conflictResolution.js` | Conflict resolution between LLM output and pre-extractor |
-| `src/utils/pdfExtract.js` | Raw PDF text extraction (pdfjs-dist); only needed for pre-extractor |
-| `src/utils/groq.js` | Backward-compat shim that re-exported from gemini.js |
+| `src/utils/preExtract.js` | (no longer in repo) Regex cross-check built for Groq; redundant with Gemini's accuracy |
+| `src/utils/conflictResolution.js` | (no longer in repo) Conflict resolution between LLM output and pre-extractor |
+| `pdfExtract.js` (now `archive/v2-groq/`) | Raw PDF text extraction (pdfjs-dist); only needed for pre-extractor |
+| `groq.js` (now `archive/v2-groq/`) | Backward-compat shim that re-exported from gemini.js |
+| `app/` (now `archive/v1-python/app/`) | v1 Python/FastAPI rule-based parser |
 
-These files are intentionally not deleted — they document the design evolution from the original Groq + regex cross-check pipeline to the current Gemini-direct approach. The app no longer imports any of them.
+Moved to `archive/` on 2026-12-17 (not deleted). They document the design evolution from rules → Groq + regex cross-check → Gemini-direct. Nothing imports them. `test/runner.mjs` still lists `src/utils/groq.js` as a watch-mode fallback path (harmless; the runner is rewritten in v4 Phase 5).
 
 ---
 
-## Test Suite
+## Old Groq Test Runner
+
+History, except `compare()` and the answer keys. To check Claude, use `server/spikes/parse.mjs`.
 
 ### Running
 
@@ -521,10 +297,9 @@ These files are intentionally not deleted — they document the design evolution
 #   GROQ_API_KEY env var
 #   courseiq/.env.test  containing:  GROQ_API_KEY=gsk_...
 
-npm test                        # run all tests once
-npm test -- --no-cache          # bypass cache, force fresh API calls
-npm test -- --only-failing      # skip tests that passed on the last run
-npm run test:watch              # re-run on every save inside src/utils/
+npm run test:outlines                     # run all outlines once
+npm run test:outlines -- --no-cache       # bypass cache, force fresh API calls
+npm run test:outlines -- --only-failing   # skip tests that passed on the last run
 ```
 
 ### PDF Placement
@@ -612,15 +387,19 @@ Merge rules:
 
 ### Compare Logic (`compare`)
 
-Checks in order: course_code, course_name, semester, section schedule (meeting_days, meeting_time, carries_attendance), instructors (presence, email, section assignments), TAs (presence, email), grading_components (weight, counting_system, counts, points_cap), children (date_source, explicit dates, pattern fields, week_number fields, modality, in_class, requires_*, weight_percent, date_hint), grade_scale (min/max within 0.5%), pass_conditions (condition type + value), ai_policy (fuzzy match, 70% word overlap), late_policy (fuzzy match, 70% word overlap).
+Checks in order: course_code, course_name, semester, section schedule (meeting_days, meeting_time, carries_attendance), instructors (presence, email, section assignments), TAs (presence, email), grading_components (weight, counting_system, counts, points_cap), children (date_source, explicit dates, pattern fields, week_number fields, modality, in_class, requires_*, weight_percent, date_hint), grade_scale (min only, within 0.5%), pass_conditions (condition type + value), ai_policy (fuzzy match, 70% word overlap), late_policy (fuzzy match, 70% word overlap).
 
 Non-critical fields (phone, office, office_hours, weight_reallocation, date_hint) are **warnings** not failures.
 
-Name similarity: Jaccard on word sets (words > 2 chars), threshold ≥ 0.3.
+Name similarity: Jaccard on word sets (words > 2 chars, plus any word containing a digit), threshold ≥ 0.3. Failure lists from before 2026-12-18 are unreliable for numbered items (Lab 1, Lab 2…).
 
 ---
 
-## The 12 Ground Truth Outlines
+## The Ground Truth Outlines (12 below + 5 from Fall 2026)
+
+Fall 2026, in `ground_truth_fall2026.mjs` (gitignored): ENSF 460 (quizzes every Friday except five weeks; contradictory AI policy), ENSF 461 (outline says both 1 and 2 labs dropped; we use 1 and warn), ENSF 462 (all dates explicit), ECON 209 (no grade scale printed; must pass final), ENSF 480 (weekly assignments with no dates).
+
+**Emails:** UofC usernames stop at 20 characters, so `gayashani.witharanag@` and `seyedehmaryam.mousav@` are correct. Don't "fix" them.
 
 | ID | Course | Semester | Key notes |
 |---|---|---|---|
@@ -631,23 +410,20 @@ Name similarity: Jaccard on word sets (words > 2 chars), threshold ≥ 0.3.
 | ENSF300 | ENSF 300 Software Engineering Practices for Data Management | Fall 2025 | Instructor sections should be `["ALL"]` despite specific L01/B01/B02 in timetable. pass_condition: min 50% on project. |
 | ENEL353 | ENEL 353 Digital Circuits | Fall 2025 | 3 instructors: L01=Bartley (nbartley), L02=Onen (donen), L03=Norman (norman). Schulich PDF merges name+email making extraction hard. Quiz/Midterm weights swapped by parser (Quiz=15%, Midterm=20% in GT). pass_condition: min 40% on final. Groq cached result assigns all sections to Norman — needs cache clear. |
 | ENDG319 | ENDG 319 Probability, Statistics and Machine Learning | Fall 2025 | L01/L02=Kibria (md.kibria), L03=Daniel Kwok (kwokd). 13 TAs including Ahmed Belhaj. Groq cached result puts Kibria/Kwok in `teaching_assistants` and the actual TAs in `instructors` — needs cache clear. |
-| ENSF338 | ENSF 338 Practical Data Structures and Algorithms | Winter 2026 | Instructor should be sections `["L01"]`/`["B01"]` (specific, not ALL). 8 explicit lab open dates. `close_date` = day before next lab (relative due dates). Lab 8 close_date = null. Parser still returns same date for all entries (open issue). |
+| ENSF338 | ENSF 338 Practical Data Structures and Algorithms | Winter 2026 | Instructor should be sections `["L01"]`/`["B01"]` (specific, not ALL). 8 explicit lab open dates. `close_date` = day before next lab (relative due dates). Lab 8 close_date = null. |
 | ENSF380 | ENSF 380 Object-Oriented Principles for Software Development | Winter 2026 | 2 instructors (Barcomb + Afif Al Mamun), 3 TAs. Groq cached result has Afif with email `"alafif.mamun@ucalgary.ca"` (should be `"afif.mamun@ucalgary.ca"`) and Travis Dow as instructor (should be TA) — needs cache clear. pass_condition: min grade C- on final. |
 | ENSF381 | ENSF 381 Full Stack Web Development | Winter 2026 | 1 instructor (Ahmad Abdellatif), 4 TAs. Groq cached result puts Abdellatif in TAs and John Pangas/Hari Kumar as instructors — complete swap, needs cache clear. 48/72-hour tiered late policy. |
-| MATH271 | MATH 271 Discrete Mathematics | Winter 2026 | 2 sections: Lecture 01=Balodis (email null/TBA), Lecture 02=Dinh. Quiz dates are "week of [date]" references — must be `computed_from_pattern` with `requires_section_selection: true`. Midterm weight reallocates to final if missed. |
+| MATH271 | MATH 271 Discrete Mathematics | Winter 2026 | 2 sections: Lecture 01=Balodis (email null/TBA), Lecture 02=Dinh. Quiz dates are "week of [date]" references — must be `date_source: "unknown"` + `date_hint` with `requires_section_selection: true`. Midterm weight reallocates to final if missed. |
 | ENCM369 | ENCM 369 Computer Organization | Winter 2026 | Steve Norman (same instructor as ENEL353 L03). Instructor sections should be `["ALL"]` despite specific L01/B01/T01 in timetable. Email in PDF is `"steven.norman@ucalgary.ca"` but GT is `"norman@ucalgary.ca"` (PDF discrepancy). 2 midterms with explicit dates. |
 
 ---
 
 ## UofC-Specific Context
 
-- Semester dates are approximate — UofC adjusts each year. App prefills defaults; users must verify.
 - Section code prefixes: **B = Lab (bench), L = Lecture, T = Tutorial, S = Seminar**, D = Discussion. These are fixed UofC conventions — the PARSE_PROMPT enforces them.
 - Day codes in timetables: **M=Monday, T=Tuesday, W=Wednesday, R=Thursday, F=Friday**. "R" is Thursday, not Friday. "T" is Tuesday, not Thursday. Multi-day codes: MWF, TR, etc. Day codes are distinct from section identifier codes (T01, T02…).
-- SectionPicker deduplicates sections by section code — if Gemini creates two entries with the same code (e.g. two LEC 01 for co-instructors), only the first is shown. `getSectionGroupType` checks `sectionType` field first, falls back to code-prefix detection.
 - Alberta statutory holidays apply (not Ontario, not federal-only). Remembrance Day (Nov 11) is observed.
 - Spring and Summer have no term break. Winter and Fall each have one week.
-- Gemini model (app): `gemini-2.5-flash`, temperature 0, native PDF input (base64 `inline_data`).
 - Groq model (test runner only): `llama-3.3-70b-versatile` — do not change without re-running the full test suite.
 
 ---
@@ -682,53 +458,31 @@ LLM inconsistently applies the `["ALL"]` vs `["L01"]` distinction for single-ins
 - ENCM369, ENSF380: one instructor for all, expects `["ALL"]` — LLM returns specific codes from timetable
 - Rule: `["ALL"]` when the outline does NOT explicitly create per-section instructor mappings; specific codes when it does
 
-### Unknown Assessment Totals
-
-"Lowest 4 dropped" with no total count → `unknownTotal: true`, `totalCount: 4` (drop count), `countedCount: 0`. Do not infer a total.
-
-### Section-Dependent Lab Days
-
-When lab sections meet on different days: `open_day_of_week` and `close_day_of_week` must both be `null`. Day resolves at runtime from `selectedSections`. Without a section choice, assessments show `awaiting_section: true` in the Unscheduled section.
-
 ### Relative Due Dates (ENSF 338)
 
 8 explicit lab open dates; each report due the day before the next lab:
 - Lab 1 due: 2026-02-01, Lab 2 due: 2026-02-08, Lab 3 due: 2026-02-20, Lab 4 due: 2026-03-01
 - Lab 5 due: 2026-03-08, Lab 6 due: 2026-03-15, Lab 7 due: 2026-03-22, Lab 8 due: null
 
-**Open issue**: parser currently returns 2026-02-01 for all close_dates (same date, not independently computed). `PARSE_PROMPT_V2` has a concrete example for this pattern but the model still collapses to one date.
+**Resolved 2026-12-18**: this was a scorer bug, not a parser bug. `nameSim` dropped numbers, so every "Lab Assignment N" was compared with Lab 1. Fixed in `runner.mjs`. Note that `PARSE_PROMPT_V2` still contains these exact dates as an example; `server/spikes/parse-one.mjs` swaps them out.
 
 ### ENSF380 — "Course Coordinator" in Title Area
 
 The ENSF380 PDF has "Course Coordinator (multi-section courses only)" in the page title/header at the top of every page. Gemini must look past this repeated header and find the actual instructor table in section 4 ("Course Instructors"). If Gemini anchors on the title occurrence it will miss the real instructor data.
 
-### MATH271 — Quiz Dates as Week References
+### MATH271: Quiz Dates as Week References
 
-Quizzes are described as "during the weeks of January 26, February 9, March 27, and April 6, in registered lab" — these are week ranges, not explicit dates. Must use `date_source: "unknown"`, all date fields null, `date_hint: "Week of January 26, in registered lab"` (one entry per quiz, each with its own hint). The `date_hint` is displayed in the Unscheduled section so the student knows roughly when to expect each quiz.
-
-MATH 271 lab sections use T01/T02 codes in the UofC timetable but the PDF calls them "Labs" — Gemini should return `sectionType: "Lab"` with B01/B02 section codes per UofC conventions. The SectionPicker uses `sectionType` to group them correctly under "Lab".
+"During the weeks of January 26, February 9…, in registered lab" is reported as `date_source: "unknown"` with one `date_hint` per quiz. `schedule.ts` turns each hint into a date once the lab section is known.
 
 ### Conditional Assessments
 
 Two mutually exclusive options with different deadlines → separate entries for each option, both `requires_student_choice: true`. Both appear on the calendar.
 
-### DST / Timezone
-
-All dates are YYYY-MM-DD strings. When constructing `Date` objects internally, use `"T12:00:00"` suffix to avoid DST shifting dates backward.
-
-### Semester Label Mislabeling
-
-LLM occasionally mislabels a Spring outline as "Summer." `validateSemesterLabel()` detects and corrects this. `_mislabeled: true` and `_originalSemesterLabel` are set for UI warnings but not persisted.
-
-### Color Cycling
-
-10 presets in `COURSE_COLORS`. Assignment is sequential; wraps at index 10. No user color control.
-
 ---
 
 ## Current Test Status (as of last run)
 
-**Note:** The test runner uses Groq (`llama-3.3-70b-versatile`) and `PARSE_PROMPT_V2`, which targets the test schema. The live app uses Gemini (`gemini-2.5-flash`) and `PARSE_PROMPT`, which targets the app schema. These are separate pipelines — test runner failures do not directly reflect app accuracy.
+**Note:** The test runner was never ported to Gemini: it uses Groq (`llama-3.3-70b-versatile`) and `PARSE_PROMPT_V2`, which targets the test schema. Gemini accuracy was checked against the 12 ground truths separately (not committed). Porting the runner to Claude is v4 build Phase 5. Its failures say nothing about the app, which uses Claude.
 
 **Test runner: 0/12 passing.** All 12 courses have at least some failures against `PARSE_PROMPT_V2` ground truths.
 

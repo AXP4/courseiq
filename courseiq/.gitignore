@@ -38,3 +38,7 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Course outlines and answer keys that name current staff
+test/ground_truth_fall2026.mjs
+test/outlines/*-FALL2026.pdf
