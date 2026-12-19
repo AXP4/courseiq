@@ -303,6 +303,7 @@ function adapt(parsed) {
       grading_components:  parsed.grading_components || [],
       grade_scale:         parsed.grade_scale || [],
       pass_conditions:     parsed.pass_conditions || [],
+      outline_conflicts:   parsed.outline_conflicts || [],
       late_policy:         parsed.late_policy || null,
       ai_policy:           parsed.ai_policy || null,
       // Keep for any legacy compare paths
@@ -351,8 +352,8 @@ const normEmail = e => (!e || norm(e) === 'tba' || e.trim() === '' ? null : norm
 function nameSim(a, b) {
   const words = s => new Set(
     s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
-      .filter(w => w.length > 2 || /\d/.test(w))  // keep numbers: "Lab 2" must not match "Lab 1"
-      .map(w => w.replace(/^laboratory$/, 'lab').replace(/(?<=[a-z]{2}[^s])s$/, ''))  // "Assignments" = "Assignment"
+      .filter(w => w.length > 2 || /\d/.test(w) || /^(i{1,3}|iv|v)$/.test(w))  // keep numbers: "Lab 2" must not match "Lab 1"
+      .map(w => w.replace(/^laboratory$/, 'lab').replace(/^quizzes$/, 'quiz').replace(/(?<=[a-z]{2}[^s])s$/, ''))  // "Assignments" = "Assignment"
   )
   const wa = words(a), wb = words(b)
   const inter = [...wa].filter(w => wb.has(w)).length
@@ -380,7 +381,7 @@ function fuzzyTextMatch(gtText, actText, threshold = 0.5) {
 }
 
 function sectionIdMatch(a, b) {
-  const normalize = s => String(s || '').toUpperCase().replace(/[\s\-]/g, '')
+  const normalize = s => String(s || '').toUpperCase().replace(/[\s\-]/g, '').replace(/0+(?=\d+$)/, '')  // TUT1 = T01
   const na = normalize(a)
   const nb = normalize(b)
   if (na === nb || na.includes(nb) || nb.includes(na)) return true
@@ -994,8 +995,11 @@ function compare(actual, gt) {
 
     // section assignments
     for (const sType of SECTION_TYPES) {
-      const gtIds  = gi.sections?.[sType] || []
-      const actIds = match.sections?.[sType] || []
+      // Listing every section is the same as "ALL"
+      const every  = (gt.sections?.[sType] || []).map(s => s.section_id)
+      const expand = ids => (ids.length === 1 && ids[0] === 'ALL' && every.length > 0 ? every : ids)
+      const gtIds  = expand(gi.sections?.[sType] || [])
+      const actIds = expand(match.sections?.[sType] || [])
       if (gtIds.length > 0) {
         const allMatched = gtIds.every(gtId => actIds.some(aId => sectionIdMatch(gtId, aId)))
         if (!allMatched || gtIds.length !== actIds.length)
@@ -1030,7 +1034,14 @@ function compare(actual, gt) {
   }
 
   // ── G. Grading components ────────────────────────────────────────────────────
-  const actComponents = actual.grading_components || []
+  // One group whose parts each carry their own weight equals those parts listed separately,
+  // but only if every part matches a single-item key component with the same weight.
+  const keyFor = k => (gt.grading_components || []).find(g => g.total_count === 1 && g.weight_percent === k.weight_percent && bestMatch(k.name, [g], 'name'))
+  const actComponents = (actual.grading_components || []).flatMap(c => {
+    const parts = c.children || []
+    const split = c.counting_system === 'all' && parts.length > 1 && parts.every(keyFor) && new Set(parts.map(keyFor)).size === parts.length
+    return split ? parts.map(k => ({ ...c, name: k.name, weight_percent: k.weight_percent, total_count: 1, counted_count: 1, equal_weight: null, children: [k] })) : [c]
+  })
   for (const gc of (gt.grading_components || [])) {
     // Fall back to old _grading array if new schema not present
     const pool  = actComponents.length > 0 ? actComponents : (actual._grading || [])
@@ -1045,7 +1056,10 @@ function compare(actual, gt) {
     if (actWeight !== gc.weight_percent)
       f.push({ field: `component(${gc.name}).weight_percent`, expected: gc.weight_percent, actual: actWeight })
 
-    if (match.counting_system != null && match.counting_system !== gc.counting_system)
+    // "best 6 of 8" and "lowest 2 of 8 dropped" are the same rule once both counts are known (counts are checked below)
+    const dropRules = ['best_x', 'drop_lowest_x']
+    const sameRule = !gc.unknown_total && dropRules.includes(gc.counting_system) && dropRules.includes(match.counting_system)
+    if (match.counting_system != null && match.counting_system !== gc.counting_system && !sameRule)
       f.push({ field: `component(${gc.name}).counting_system`, expected: gc.counting_system, actual: match.counting_system })
 
     if (!gc.unknown_total) {
@@ -1056,6 +1070,10 @@ function compare(actual, gt) {
       if (gc.counted_count != null && actCounted !== gc.counted_count)
         f.push({ field: `component(${gc.name}).counted_count`, expected: gc.counted_count, actual: actCounted })
     }
+
+    // Unknown total + drop lowest: total_count holds how many are dropped
+    if (gc.unknown_total && gc.counting_system === 'drop_lowest_x' && match.total_count !== gc.total_count)
+      f.push({ field: `component(${gc.name}).total_count`, expected: gc.total_count, actual: match.total_count })
 
     if (gc.counting_system === 'points_cap') {
       if (match.points_max !== gc.points_max)
@@ -1072,6 +1090,10 @@ function compare(actual, gt) {
       w.push({ field: `component(${gc.name}).weight_reallocation`,
                expected: `${gc.weight_reallocation.length} rule(s)`, actual: '(empty)' })
   }
+
+  // Components that aren't in the key (bestMatch above only looks for missing ones)
+  if (actComponents.length > (gt.grading_components || []).length)
+    f.push({ field: 'component count', expected: gt.grading_components.length, actual: actComponents.length })
 
   // ── H. Children ──────────────────────────────────────────────────────────────
   // Flatten children from grading_components (new schema) or fall back to _assessments (old)
@@ -1115,6 +1137,18 @@ function compare(actual, gt) {
           f.push({ field: `child(${child.name}).starts_week`, expected: child.starts_week, actual: match.starts_week })
       }
 
+      // weeks the pattern skips (any date in the week counts; weeks before the start don't matter)
+      if (child.skip_weeks || match.skip_weeks?.length) {
+        const mondays = list => [...new Set((list || []).map(d => {
+          const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7)
+          return t.toISOString().slice(0, 10)
+        }))].sort()
+        const want = mondays(child.skip_weeks), got = mondays(match.skip_weeks)
+        const late = list => list.filter(d => !child.skip_from || d >= child.skip_from)
+        if (JSON.stringify(late(want)) !== JSON.stringify(late(got)))
+          f.push({ field: `child(${child.name}).skip_weeks`, expected: want, actual: got })
+      }
+
       // week_number fields
       if (child.date_source === 'week_number') {
         if (child.open_week != null && match.open_week !== child.open_week)
@@ -1136,7 +1170,7 @@ function compare(actual, gt) {
           .push({ field: `child(${child.name}).modality`, expected: child.modality, actual: match.modality })
 
       // in_class
-      if (match.in_class != null && match.in_class !== child.in_class)
+      if (child.in_class != null && match.in_class != null && match.in_class !== child.in_class)
         f.push({ field: `child(${child.name}).in_class`, expected: child.in_class, actual: match.in_class })
 
       // requires_section_selection
@@ -1203,6 +1237,10 @@ function compare(actual, gt) {
       }
     }
   }
+
+  // ── Outline contradictions the student should be warned about
+  if (gt.has_conflict && !(actual.outline_conflicts || []).some(c => gt.has_conflict.test(JSON.stringify(c))))
+    f.push({ field: 'outline_conflicts', expected: String(gt.has_conflict), actual: actual.outline_conflicts })
 
   // ── K. AI policy — fuzzy freeform match (new GT) or old enum ─────────────────
   if (gt.ai_policy === null) {
@@ -1351,7 +1389,7 @@ function watchAndRun() {
 // ─── Entry ────────────────────────────────────────────────────────────────────
 
 // Importable without running the suite (used by server/spikes/parse-one.mjs)
-export { PARSE_PROMPT_V2, adapt, compare, buildPdfMap, gtId }
+export { PARSE_PROMPT_V2, adapt, compare, buildPdfMap, gtId, pdfText }
 
 const IS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
